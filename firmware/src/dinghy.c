@@ -1,26 +1,30 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Dinghy: the smallest FM-1 firmware to build your own on. A sine wave on the keys, and the basics every instrument
- * needs around it. This is the file to change. Below it, platform.c is done (updates, the USB rescue, MIDI over USB
- * and the TRS jack, USB audio, keys, knobs, LEDs, the screen, flash storage; the FM-1 and the SMK-37), and the kit_*.h
- * files bring what OberVave has grown: take the ones you want.
+/* KHOOMEI: Tuvan throat singing on the M-VAVE FM-1. Built on Dinghy (zvenson), on Felucca's platform.
+ * The voice is in throat.h: an FM drone with a vowel formant and a sharp "whistle" formant that picks out one
+ * harmonic, plus kargyraa's f0/2 growl.
  *
- *   keys       play sines, 4 voices; the notes go out over USB-MIDI too, on the MIDI channel
+ *   keys       DRONE mode: the last key held sets the drone (mono, glides)
+ *              OVERTONE mode: the lowest key held is the drone; any key above it plays a harmonic of that drone
+ *              (a scale over the drone walks harmonics 4..16: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th)
+ *   SEL        DRONE / OVERTONE mode
+ *   KNOB 1     STYLE: KHOOMEI, SYGYT, KARGYRAA
+ *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
+ *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
+ *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
+ *   ALGORITHM  VOWEL: moves the first formant (o .. a)
  *   OCT- OCT+  the octave (kept in flash)
  *   PRESETS    the MIDI channel: OMNI (in: all, out: 1) or 1..16
  *   PLAY       starts / stops the transport (our own tempo; with a MIDI clock coming in, the master leads)
  *   GLO        the GLOBAL page: KNOB 1 MIDI channel, KNOB 2 SYNC AUTO / INTERNAL, KNOB 3 tempo, KNOB 4 the click,
  *              REC tapped = tap tempo, SELECT pressed = VIBE LINK OFF > ON > CONTROL (FM-1); GLO or HOME = back
  *   MASTER     the volume (platform.c); MIDI CC 7 too
- *   MIDI in    notes from USB or the TRS jack, with velocity; pitch bend (+-2), the mod wheel (vibrato), the sustain
- *              pedal, all notes off; a MIDI clock (24 a quarter, START / STOP) runs the transport, locked to it
- *   USB        audio into any DAW or phone (16-bit stereo, 44.1 / 48 kHz), FM-1 Mirror, the backup page
- *   SMK-37     the keys with velocity, the outer keys too, the pads (white keys F3..G5, lit while they sound), the
- *              pitch wheel bends +-2 semitones
+ *   MIDI in    notes from USB or the TRS jack; pitch bend (+-2), the mod wheel (whistle), CC 74 (whistle), the
+ *              sustain pedal, all notes off; a MIDI clock runs the transport
  *
  * Rules of the road (the chip has no FPU and no libgcc): integers only, no float, no 64-bit division.
- * tests/host.c runs this file on a computer: the screen as a PNG, the sound as a WAV.
- * What platform.c and the kit offer: docs/API.md. The chip's rules: docs/RULES.md. */
+ * tests/host.c runs this file on a computer: the screen as a PNG, the sound as a WAV. */
 #include <stdint.h>
+#define APP_NAME "KHOOMEI"
 static void app_idle(void);
 static void clock_rt(uint32_t st);
 #define LCD_IDLE app_idle                       /* while the screen's DMA runs: MIDI in (platform.c) */
@@ -32,26 +36,13 @@ static void clock_rt(uint32_t st);
 #endif
 
 /* ---- the sound (runs in the audio ISR: keep it short, no flash, no screen) */
-#define NV 4u                                   /* voices */
-static struct {
-    volatile uint32_t inc;                      /* phase step per frame: f * 2^32 / 44100 (unbent) */
-    volatile int32_t gate;                      /* target level, Q15: 0 = released */
-    int32_t amp;                                /* the level now: glides to gate, no clicks */
-    uint32_t ph, age;
-    uint8_t note;
-} voice[NV];
+#include "throat.h"
+static th_t th;                                 /* one voice: a throat singer is mono */
 static volatile int32_t wheel_q12;              /* the SMK-37's pitch wheel, 1/4096 semitone (MIDI's bend: kit_midi.h) */
 static volatile uint32_t click_on;              /* the click on the beat (the GLOBAL page) */
-static uint32_t click_left, click_wait, click_inc, click_ph, vib_ph;
-
-static int32_t sine(uint32_t ph)                /* a full cycle over 2^32 -> -32767..32767 (a refined parabola, ~0.1 %) */
-{
-    int32_t x = (int32_t)ph >> 16, ax = x < 0 ? -x : x, y, ay;
-    y = (x * (32768 - ax)) >> 13;               /* 4x(1-|x|), Q15 */
-    ay = y < 0 ? -y : y;
-    y += ((((y * ay) >> 15) - y) * 7373) >> 15; /* + 0.225 (y|y| - y) */
-    return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
-}
+static volatile uint32_t drone_inc;             /* the drone, unbent (main loop) */
+static uint32_t click_left, click_wait, click_inc, click_ph;
+#define sine th_sine
 
 /* 24 times a quarter while the transport runs (kit_clock.h, in the ISR): a beat clicks, the bar's first one higher */
 static void app_tick(uint32_t tick, uint32_t ofs)
@@ -71,35 +62,18 @@ static void stop(uint32_t note);
 static void all_off(void);
 #define MIDI_NOTE(on, note, vel) ((on) ? play(note, vel) : stop(note))
 #define MIDI_PANIC() all_off()
+static volatile uint32_t cc74 = 255;          /* CC 74 (brightness): the whistle, 255 = not sent */
+#define MIDI_CC(n, v) do { if ((n) == 74u) cc74 = (v); } while (0)
 #include "kit_midi.h"
 
 static void app_audio(int32_t *out, uint32_t n)
 {
-    uint32_t v, i, scale;
-    int32_t pitch, vol;
+    uint32_t i;
+    int32_t pitch;
     clock_audio(n);                             /* the transport first: its ticks for this block */
     pitch = bend_q12() + wheel_q12;
-    vib_ph += 137130000u;                       /* the mod wheel's vibrato: 5.5 Hz (2^32 * 5.5 * 256 / 44100 a block) */
-    pitch += (sine(vib_ph) * (int32_t)midi_mod) >> 11;   /* up to +-1/2 semitone (32767 * 127 >> 11 = 2031) */
-    scale = pitch_q16(pitch);
-    vol = midi_vol_q15();
-    for (v = 0; v < NV; v++) {
-        uint32_t ph = voice[v].ph, step = (uint32_t)(((uint64_t)voice[v].inc * scale) >> 16);   /* (int64 multiply: fine) */
-        int32_t amp = voice[v].amp, g = voice[v].gate;
-        if (!amp && !g)
-            continue;                           /* silent: costs nothing */
-        for (i = 0; i < n; i++) {
-            int32_t s;
-            if (amp < g) { amp += 48; if (amp > g) amp = g; }        /* attack ~5 ms */
-            else if (amp > g) { amp -= 6; if (amp < g) amp = g; }    /* release ~45 ms */
-            ph += step;
-            s = (((sine(ph) * amp) >> 15) * vol) >> 15;
-            out[2u * i] += s;                   /* L */
-            out[2u * i + 1u] += s;              /* R */
-        }
-        voice[v].ph = ph;
-        voice[v].amp = amp;
-    }
+    th.inc_tgt = (uint32_t)(((uint64_t)drone_inc * pitch_q16(pitch)) >> 16);   /* (int64 multiply: fine) */
+    th_render(&th, out, n, midi_vol_q15());
     for (i = 0; i < n && click_left; i++) {     /* the click */
         int32_t s;
         if (click_wait) { click_wait--; continue; }
@@ -115,42 +89,51 @@ static void app_audio(int32_t *out, uint32_t n)
 static const uint32_t INC_C9[12] = {            /* MIDI 120..131 (C9..B9); lower octaves shift right */
     815363807u, 863847862u, 915214929u, 969636441u, 1027294024u, 1088380105u,
     1153098554u, 1221665363u, 1294309365u, 1371273005u, 1452813141u, 1539201906u};
-static uint32_t ages, last_note = 255;
+static uint32_t last_note = 255, last_harm;
+static uint8_t held[16];                        /* the notes held, in the order they came */
+static uint32_t nheld, ot_mode;                 /* ot_mode: 0 DRONE, 1 OVERTONE */
+static uint32_t note_inc(uint32_t note) { return INC_C9[note % 12u] >> (10u - note / 12u); }
 
+static void voice_update(void)                  /* the held notes -> drone, harmonic, gate */
+{
+    uint32_t i, drone, mel = 255;
+    if (!nheld) { th.gate = 0; th.harm = 0; return; }
+    if (!ot_mode) drone = held[nheld - 1u];     /* DRONE: the last one */
+    else {                                      /* OVERTONE: the lowest is the drone, the newest above it the melody */
+        drone = held[0];
+        for (i = 1; i < nheld; i++) if (held[i] < drone) drone = held[i];
+        for (i = nheld; i-- > 0;) if (held[i] != drone) { mel = held[i]; break; }
+    }
+    drone_inc = note_inc(drone);
+    th.harm = mel < 128u ? th_harm_for((int32_t)mel - (int32_t)drone) : 0u;
+    last_harm = th.harm;
+    th.gate = 20000;
+    last_note = drone;
+}
 static void play(uint32_t note, uint32_t vel)
 {
-    uint32_t v, pick = 0, best = 0xFFFFFFFFu;
+    uint32_t i;
     if (note > 127u || !vel) return;
-    for (v = 0; v < NV; v++) {                  /* the same note, else a free voice, else the oldest */
-        uint32_t score = voice[v].note == note && voice[v].gate ? 0u
-                       : voice[v].gate ? 0x80000000u + voice[v].age : (uint32_t)voice[v].amp + 1u;
-        if (score < best) { best = score; pick = v; }
-    }
-    voice[pick].note = (uint8_t)note;
-    voice[pick].age = ++ages;
-    voice[pick].inc = INC_C9[note % 12u] >> (10u - note / 12u);
-    voice[pick].gate = (int32_t)(vel * 90u);    /* 127 -> 11430: four voices stay under full scale */
-    last_note = note;
+    for (i = 0; i < nheld; i++) if (held[i] == note) return;
+    if (nheld == sizeof held) { for (i = 1; i < nheld; i++) held[i - 1u] = held[i]; nheld--; }
+    held[nheld++] = (uint8_t)note;
+    voice_update();
 }
 static void stop(uint32_t note)
 {
-    uint32_t v;
-    for (v = 0; v < NV; v++)
-        if (voice[v].note == note)
-            voice[v].gate = 0;
+    uint32_t i, j;
+    for (i = j = 0; i < nheld; i++) if (held[i] != note) held[j++] = held[i];
+    nheld = j;
+    voice_update();
 }
 static void all_off(void)
 {
-    uint32_t v;
-    for (v = 0; v < NV; v++)
-        voice[v].gate = 0;
+    nheld = 0;
+    voice_update();
 }
 static int quiet(void)                          /* nothing sounds, not even a release */
 {
-    uint32_t v;
-    for (v = 0; v < NV; v++)
-        if (voice[v].gate || voice[v].amp) return 0;
-    return 1;
+    return !th.gate && !th.amp;
 }
 
 #include "kit_link.h"                           /* the FM-1 as the VIBE FM's controller */
@@ -159,30 +142,41 @@ static int quiet(void)                          /* nothing sounds, not even a re
 #include "kit_backup.h"                         /* the backup page: settings, blobs, slots to a file and back */
 
 /* ---- what survives a power-off (add yours, up to SECTOR_MAX bytes) */
-#define SET_VER 2u
-static struct { uint8_t oct, ch, ver, sync_int, tempo, click, link, pad; } set = {0, 0, SET_VER, 0, 120, 0, 0, 0};
+#define SET_VER 1u                              /* (Khoomei's own store: STORE_MAGIC "KHOM") */
+static struct {
+    uint8_t oct, ch, ver, sync_int, tempo, click, link, mode;
+    uint8_t style, wpos, lock, growl, vowel, pad[3];   /* the voice: wpos, lock, growl, vowel 0..127 */
+} set = {0, 0, SET_VER, 0, 120, 0, 0, 0, TH_KHOOMEI, 50, 80, 0, 64, {0, 0, 0}};
 
 static void set_check(void)
 {
     if ((int8_t)set.oct < -2 || (int8_t)set.oct > 2) set.oct = 0;
     if (set.ch > 16u) set.ch = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
-    set.sync_int &= 1u; set.click &= 1u;
+    set.sync_int &= 1u; set.click &= 1u; set.mode &= 1u;
     if (set.link > 1u) set.link = 0;            /* (CONTROL is never where a power-on starts) */
+    if (set.style >= TH_NSTYLE) set.style = TH_KHOOMEI;
+    set.wpos &= 127u; set.lock &= 127u; set.growl &= 127u; set.vowel &= 127u;
 }
 static void set_load(void)
 {
-    if (settings_load(&set, sizeof set) || set.ver != SET_VER) {   /* 0.5 kept the octave and the channel only */
-        struct { uint8_t oct, ch; } old;
-        uint8_t oct = 0, ch = 0;
-        if (!settings_load(&old, sizeof old)) oct = old.oct, ch = old.ch;
-        set.oct = oct; set.ch = ch; set.ver = SET_VER; set.sync_int = 0; set.tempo = 120; set.click = 0; set.link = 0;
+    if (settings_load(&set, sizeof set) || set.ver != SET_VER) {
+        set.oct = 0; set.ch = 0; set.ver = SET_VER; set.sync_int = 0; set.tempo = 120; set.click = 0; set.link = 0;
+        set.mode = 0; set.style = TH_KHOOMEI; set.wpos = 50; set.lock = TH_STYLE[0].lock; set.growl = 0; set.vowel = 64;
     }
     set_check();
 }
+static void voice_params(void)                  /* the settings -> the ISR's voice (one 32-bit store each) */
+{
+    uint32_t w = cc74 < 128u ? cc74 : set.wpos;
+    w += midi_mod;                              /* the mod wheel pushes the whistle up */
+    if (w > 127u) w = 127u;
+    th.style = set.style; th.wpos = w * 1023u / 127u; th.lock = set.lock; th.growl = set.growl; th.vowel = set.vowel;
+    ot_mode = set.mode;
+}
 
 /* ---- the screen: the name, the last note big, the keyboard with what sounds, the octave; or the GLOBAL page */
-#define C_ACC RGB(180, 140, 255)                /* lilac, as the logo */
+#define C_ACC RGB(255, 165, 0)                  /* amber */
 #define C_KEY RGB(210, 210, 210)
 #define C_OFF RGB(90, 90, 90)
 #define C_TXT RGB(200, 200, 200)
@@ -199,30 +193,31 @@ static char *put_u(char *p, uint32_t v)
     *p = 0;
     return p;
 }
-static char *put_bpm(char *p, uint32_t bpm10)
-{
-    p = put_u(p, bpm10 / 10u);
-    *p++ = '.';
-    *p++ = (char)('0' + bpm10 % 10u);
-    return put(p, " BPM");
-}
-
 static void draw_head(void)
 {
     lcd_fill(0, 0, 240, 240, C_BLACK);
     draw_text_box(0, 18, 240, &FONT_L, APP_NAME, C_ACC, 1);
-    draw_text_box(0, 52, 240, &FONT_S, "a sine to build on  v" APP_VER, C_OFF, 1);
+    draw_text_box(0, 52, 240, &FONT_S, "Tuvan throat singing  v" APP_VER, C_OFF, 1);
 }
 
-static void draw_note(void)
+static void draw_note(void)                     /* the style, big */
+{
+    draw_text_box(0, 82, 240, &FONT_L, TH_STYLE[set.style % TH_NSTYLE].name, C_WHITE, 1);
+}
+
+static void draw_voice(void)                    /* the drone and where the whistle is */
 {
     static const char *const NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    char s[8] = "-";
+    char s[40], *p = s;
+    *p = 0;
     if (last_note < 128u) {
-        char *p = put(s, NAME[last_note % 12u]);
+        p = put(p, NAME[last_note % 12u]);
         if (last_note >= 12u) *p++ = (char)('0' + last_note / 12u - 1u), *p = 0;
+        p = put(p, " DRONE   ");
     }
-    draw_text_box(0, 82, 240, &FONT_L, s, C_WHITE, 1);
+    if (nheld && last_harm) { p = put(p, "HARMONIC "); put_u(p, last_harm); }
+    else { p = put(p, "WHISTLE "); put_u(p, set.wpos); }
+    draw_text_box(0, 120, 240, &FONT_S, s, C_TXT, 1);
 }
 
 static void draw_keys(uint32_t lit)             /* bit k: key k sounds */
@@ -242,24 +237,16 @@ static void draw_keys(uint32_t lit)             /* bit k: key k sounds */
     cv_blit(0, 140);
 }
 
-static void draw_status(int32_t oct, uint32_t ch)
+static void draw_status(int32_t oct)
 {
-    char s[24], *p = put(s, "OCT ");
+    char s[40], *p = put(s, "OCT");
     *p++ = oct < 0 ? '-' : '+';
     *p++ = (char)('0' + (oct < 0 ? -oct : oct));
-    p = put(p, "  MIDI ");
-    if (ch) { p = put(p, "CH "); put_u(p, ch); } else put(p, "OMNI");
+    p = put(p, set.mode ? " OVERTONE L" : " DRONE L");
+    p = put_u(p, set.lock);
+    p = put(p, " G"); p = put_u(p, set.growl);
+    p = put(p, " V"); put_u(p, set.vowel);
     draw_text_box(0, 212, 240, &FONT_S, s, C_OFF, 1);
-}
-
-static void draw_midi(uint32_t src, uint32_t bpm10, uint32_t ext, uint32_t run)   /* where notes came from, the tempo */
-{
-    char s[40], *p = s;
-    *p = 0;
-    if (src) p = put(p, src == 2u ? "TRS IN  " : "USB IN  ");
-    p = put(p, ext ? "SYNC " : run ? "PLAY " : "");
-    put_bpm(p, ext ? (bpm10 + 5u) / 10u * 10u : bpm10);   /* (a master's tempo is measured to ~0.3 %: whole BPM) */
-    draw_text_box(0, 120, 240, &FONT_S, s, run ? C_TXT : C_OFF, 1);
 }
 
 static void draw_global(void)                   /* the GLOBAL page, all of it */
@@ -294,14 +281,16 @@ static void app_main(void)
 {
     uint32_t prev = 0, k, t_change = 0, dirty = 0, lit_drawn = ~0u, note_drawn = ~0u, status_drawn = ~0u;
     uint32_t midi_drawn = ~0u, page = 0, page_drawn = ~0u;   /* page: 0 the keyboard, 1 GLOBAL */
-    uint8_t held[27] = {0};                     /* the note each key plays */
+    uint8_t keyheld[27] = {0};                  /* the note each key plays */
 #if BOARD_SMK37
     static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};   /* white key -> key */
     uint8_t pad_note[16] = {0}, ext_note[FM1_NKEY] = {0};
     smk_pw_t wheel = {0};
     smk_pad_events = 1;                         /* the pads as events (smk_pad_take): they play here, lit while they sound */
 #endif
+    th_init(&th);
     set_load();
+    voice_params();
     midi_ch = set.ch;
     clk_tempo = set.tempo;
     clock_set_sync(set.sync_int);
@@ -342,8 +331,8 @@ static void app_main(void)
 #else
             uint32_t vel = 100;
 #endif
-            if (down >> k & 1u) { held[k] = (uint8_t)(base + k); key_note(1, held[k], vel); }
-            if (up >> k & 1u) key_note(0, held[k], 0);
+            if (down >> k & 1u) { keyheld[k] = (uint8_t)(base + k); key_note(1, keyheld[k], vel); }
+            if (up >> k & 1u) key_note(0, keyheld[k], 0);
         }
 #if BOARD_SMK37
         while ((e = smk_extkey_take()) >= 0) {  /* the keys left and right of the FM-1's 27: key << 8 | velocity */
@@ -385,16 +374,31 @@ static void app_main(void)
             if (b & (1u << BTN_SEL)) { link_set(link_mode + 1u); set.link = link_mode; chg = 1; }
             if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }
             if (link_mode == 2u) { all_off(); continue; }
+        } else {                                /* the voice */
+            int32_t c;
+            uint32_t chg = 0;
+            if ((e = link_enc_take(ENC_KNOB1)) != 0) {   /* STYLE: each detent the next one; its own lock and growl */
+                set.style = (uint8_t)(((int32_t)set.style + (e > 0 ? 1 : TH_NSTYLE - 1)) % TH_NSTYLE);
+                set.lock = TH_STYLE[set.style].lock; set.growl = TH_STYLE[set.style].growl;
+                chg = 1; note_drawn = ~0u;
+            }
+            if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.wpos + e; set.wpos = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); cc74 = 255; chg = 1; }
+            if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.lock + e * 4; set.lock = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_KNOB4)) != 0) { c = (int32_t)set.growl + e * 4; set.growl = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_ALGORITHM)) != 0) { c = (int32_t)set.vowel + e * 2; set.vowel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if (b & (1u << BTN_SEL)) { set.mode ^= 1u; all_off(); chg = 1; }
+            if (chg) { dirty = 1; t_change = fm1_ms; midi_drawn = ~0u; status_drawn = ~0u; }
         }
+        voice_params();
         midi_ch = set.ch;
 
         midi_poll(0);
 
         oct = (int8_t)set.oct;
         base = (uint32_t)((int32_t)KEY0 + 12 * oct);
-        for (k = 0; k < NV; k++)                /* what sounds, on the keys of this octave */
-            if (voice[k].gate && voice[k].note >= base && voice[k].note < base + 27u)
-                lit |= 1u << (voice[k].note - base);
+        for (k = 0; k < nheld; k++)             /* what is held, on the keys of this octave */
+            if (held[k] >= base && held[k] < base + 27u)
+                lit |= 1u << (held[k] - base);
         for (k = 0; k < 27u; k++)
             fm1_led_key(KEY_LED(k), lit >> k & 1u);
         fm1_led_key(BTN_OCT_DOWN, oct < 0);
@@ -422,11 +426,11 @@ static void app_main(void)
         if (page == 0u) {                       /* redraw only what changed */
             if (lit != lit_drawn) { lit_drawn = lit; draw_keys(lit); }
             if (last_note != note_drawn) { note_drawn = last_note; draw_note(); }
-            if ((st = midi_src | clock_bpm10() << 2 | (uint32_t)clk_ext() << 14 | clk_run << 15) != midi_drawn) {
-                midi_drawn = st; draw_midi(midi_src, clock_bpm10(), (uint32_t)clk_ext(), clk_run);
+            if ((st = last_note | (nheld ? last_harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24) != midi_drawn) {
+                midi_drawn = st; draw_voice();
             }
         }
-        if ((st = (uint32_t)(oct + 2) | (uint32_t)set.ch << 4) != status_drawn) { status_drawn = st; draw_status(oct, set.ch); }
+        if ((st = (uint32_t)(oct + 2) | set.mode << 3 | (uint32_t)set.lock << 4 | (uint32_t)set.growl << 11 | (uint32_t)set.vowel << 18) != status_drawn) { status_drawn = st; draw_status(oct); }
         idle_ok = 0;
 
         if (dirty && quiet() && !clk_run && fm1_ms - t_change > 2000u) {   /* 2 s after the change, silent and stopped (an

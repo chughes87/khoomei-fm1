@@ -1,0 +1,194 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* throat.h: a Tuvan throat singing voice for the FM-1, in integers only (no FPU on the chip).
+ *
+ * The sound is Chowning's FM voice: one modulator at the fundamental f0 drives a few carriers placed on the
+ * harmonics nearest each formant. A small modulation index gives a narrow formant, a big one a wide one.
+ *
+ *   body     a carrier on f0 itself, well modulated: the buzzy drone
+ *   F1       the vowel formant (~350..700 Hz), wide
+ *   whistle  the second formant, very narrow and loud: the overtone melody. It sits between harmonic n and n+1
+ *            and crossfades between them, so it glides; LOCK pulls it onto the nearest harmonic, as a singer does
+ *   growl    kargyraa: the false folds beat at f0/2. Amplitude modulation at f0/2 puts energy on the odd multiples
+ *            of f0/2 under every formant: the sub-octave growl
+ *
+ * Everything shares one phase counter running at f0/2 (ph_sub); the main phase is ph_sub * 2 and harmonic n is
+ * ph * n, all modulo 2^32, so the partials stay phase locked whatever glides.
+ *
+ * Styles:  KHOOMEI   the middle, "standard" style: soft whistle 700..2000 Hz over a full drone
+ *          SYGYT     the whistle: thin pressed drone, very sharp and loud whistle 1400..3200 Hz
+ *          KARGYRAA  the growl: f0/2 subharmonics, low open vowel, the "whistle" becomes a slow vowel sweep */
+#ifndef THROAT_H
+#define THROAT_H
+#include <stdint.h>
+
+enum { TH_KHOOMEI = 0, TH_SYGYT = 1, TH_KARGYRAA = 2, TH_NSTYLE = 3 };
+
+#define TH_HZ(hz) ((uint32_t)(hz) * 97392u)     /* Hz -> phase step at 44.1 kHz (2^32 / 44100 = 97391.5) */
+#define TH_IDX(i100) ((uint32_t)(i100) * 20861u / 100u)   /* index (radians x100) -> phase per Q15 of modulator */
+#define TH_SUB 32u                              /* control rate: every 32 frames (0.73 ms) */
+
+typedef struct {
+    const char *name;
+    uint16_t f1_hz, f1_idx, a1;                 /* vowel formant: centre, index, level (Q15) */
+    uint16_t w_lo, w_hi, w_idx, a2;             /* whistle: range of the WHISTLE knob (Hz), index, level */
+    uint16_t b_idx, a0;                         /* body on f0: index, level */
+    uint8_t growl;                              /* default growl 0..127 */
+    uint8_t lock;                               /* default lock 0..127 */
+} th_style_t;
+
+static const th_style_t TH_STYLE[TH_NSTYLE] = {
+    /* name        F1 Hz idx          a1     whistle Hz  idx         a2     body idx      a0   growl lock */
+    {"KHOOMEI",    500, TH_IDX(100),  9000,  700, 2000, TH_IDX(12), 15000, TH_IDX(160), 12000,  0,  80},
+    {"SYGYT",      350, TH_IDX(80),   4500, 1400, 3200, TH_IDX(6),  19000, TH_IDX(110),  8500,  0, 100},
+    {"KARGYRAA",   420, TH_IDX(160), 11000,  450, 1100, TH_IDX(60),  9000, TH_IDX(220), 13000, 100, 20},
+};
+
+typedef struct {
+    /* set from the main loop (one writer each; 32-bit stores are atomic) */
+    volatile uint32_t inc_tgt;                  /* f0 as a phase step (bend applied by the caller per block) */
+    volatile int32_t gate;                      /* target level, Q15; 0 = released */
+    volatile uint32_t style;                    /* TH_* */
+    volatile uint32_t wpos;                     /* WHISTLE 0..1023 across the style's range */
+    volatile uint32_t harm;                     /* 0 = follow wpos; else glide the whistle onto this harmonic */
+    volatile uint32_t lock;                     /* 0..127 */
+    volatile uint32_t growl;                    /* 0..127 */
+    volatile uint32_t vowel;                    /* 0..127, 64 = the style's own F1 */
+    /* the ISR's own */
+    uint32_t inc;                               /* f0 now (glides to inc_tgt) */
+    uint32_t ph_sub;                            /* phase at f0/2 */
+    int32_t amp;
+    int32_t r_w, r_1;                           /* whistle and F1 position in harmonics, Q8 (glide) */
+    int32_t jit, jit_tgt;                       /* pitch jitter, Q16 deviation */
+    uint32_t rnd;
+    uint32_t left;                              /* frames to the next control step */
+    /* control values for the current sub block */
+    uint32_t n1, n2;                            /* lower harmonic of each formant */
+    int32_t w1, w2;                             /* crossfade to the upper one, Q15 */
+    uint32_t step;                              /* f0/2 phase step with jitter */
+} th_t;
+
+static int32_t th_sine(uint32_t ph)             /* a full cycle over 2^32 -> -32767..32767 (Dinghy's parabola, ~0.1 %) */
+{
+    int32_t x = (int32_t)ph >> 16, ax = x < 0 ? -x : x, y, ay;
+    y = (x * (32768 - ax)) >> 13;
+    ay = y < 0 ? -y : y;
+    y += ((((y * ay) >> 15) - y) * 7373) >> 15;
+    return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
+}
+
+static void th_init(th_t *t)
+{
+    uint32_t i;
+    uint8_t *p = (uint8_t *)t;
+    for (i = 0; i < sizeof *t; i++) p[i] = 0;
+    t->inc = t->inc_tgt = TH_HZ(130);
+    t->wpos = 400; t->lock = TH_STYLE[0].lock; t->vowel = 64;
+    t->r_w = 8 << 8; t->r_1 = 4 << 8;
+    t->rnd = 0x1234567u;
+}
+
+/* where a formant at phase step f sits over f0 (step inc), in harmonics Q8: f / inc * 256, 32-bit only */
+static int32_t th_ratio(uint32_t f, uint32_t inc)
+{
+    uint32_t d = inc >> 8;
+    int32_t r;
+    if (!d) d = 1;
+    r = (int32_t)(f / d);
+    return r < (1 << 8) ? (1 << 8) : r > (40 << 8) ? (40 << 8) : r;
+}
+
+/* the lower harmonic and the crossfade Q15, with LOCK (0..127) pulling the crossfade to 0 or 1 */
+static void th_split(int32_t r, uint32_t lock, uint32_t *n, int32_t *w)
+{
+    int32_t f = r & 255, s = 16 + (int32_t)lock * 2;   /* steepness x16: 1 .. ~17 */
+    f = (((f - 128) * s) >> 4) + 128;
+    if (f < 0) f = 0;
+    if (f > 255) f = 255;
+    *n = (uint32_t)r >> 8;
+    *w = f << 7;
+}
+
+static void th_control(th_t *t)                 /* every TH_SUB frames */
+{
+    const th_style_t *st = &TH_STYLE[t->style % TH_NSTYLE];
+    uint32_t tgt = t->inc_tgt, f1, fw;
+    int32_t rw_t, r1_t;
+    /* f0 glides (~20 ms), a little jitter (+-0.25 %, new target every ~12 ms) keeps it alive */
+    if (t->inc < tgt) t->inc += ((tgt - t->inc) >> 4) + 1u;
+    else if (t->inc > tgt) t->inc -= ((t->inc - tgt) >> 4) + 1u;
+    if ((t->rnd & 15u) == 0u) {
+        t->jit_tgt = (int32_t)((t->rnd >> 16) & 255u) - 128;   /* -128..127 -> Q16 +-0.2 % */
+    }
+    t->rnd = t->rnd * 1664525u + 1013904223u;
+    t->jit += (t->jit_tgt - t->jit) >> 3;
+    t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 8) * t->jit) >> 8)) >> 1;   /* (at f0/2) */
+
+    /* F1: the style's vowel, moved +-40 % by VOWEL */
+    f1 = TH_HZ(st->f1_hz);
+    f1 = (uint32_t)((int32_t)f1 + (int32_t)(f1 >> 8) * ((int32_t)t->vowel - 64) * 8 / 5);   /* f1 (1 + 0.4 (v-64)/64) */
+    r1_t = th_ratio(f1, t->inc);
+    if (r1_t < (2 << 8)) r1_t = 2 << 8;
+    t->r_1 += (r1_t - t->r_1) >> 4;
+    th_split(t->r_1, 0, &t->n1, &t->w1);
+
+    /* the whistle: a harmonic asked for, or the WHISTLE knob across the style's range */
+    if (t->harm) rw_t = (int32_t)(t->harm << 8);
+    else {
+        fw = TH_HZ(st->w_lo) + (uint32_t)(((uint64_t)(TH_HZ(st->w_hi) - TH_HZ(st->w_lo)) * (t->wpos & 1023u)) >> 10);
+        rw_t = th_ratio(fw, t->inc);
+    }
+    if (rw_t < (3 << 8)) rw_t = 3 << 8;
+    t->r_w += (rw_t - t->r_w) >> 5;             /* ~25 ms: a singer's tongue, not a jump */
+    th_split(t->r_w, t->lock, &t->n2, &t->w2);
+}
+
+/* adds the voice to out (stereo, interleaved), n frames; vol Q15 */
+static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
+{
+    const th_style_t *st = &TH_STYLE[t->style % TH_NSTYLE];
+    uint32_t i, ph_sub = t->ph_sub;
+    int32_t amp = t->amp, g = t->gate;
+    int32_t growl = (int32_t)t->growl * 258;    /* 0..32766 */
+    uint32_t bi = st->b_idx, i1 = st->f1_idx, i2 = st->w_idx;
+    int32_t a0 = st->a0, a1 = st->a1, a2 = st->a2;
+    if (!amp && !g) { t->left = 0; return; }    /* silent: costs nothing */
+    for (i = 0; i < n; i++) {
+        uint32_t ph, pm;
+        int32_t m, s, c1, c2, x;
+        if (!t->left) { th_control(t); t->left = TH_SUB; }
+        t->left--;
+        if (amp < g) { amp += 12; if (amp > g) amp = g; }          /* attack ~60 ms */
+        else if (amp > g) { amp -= 4; if (amp < g) amp = g; }     /* release ~180 ms */
+        ph_sub += t->step;
+        ph = ph_sub << 1;
+        m = th_sine(ph);                        /* the modulator at f0 */
+        pm = (uint32_t)m;
+        s = (th_sine(ph + pm * bi) * a0) >> 15; /* body */
+        c1 = th_sine(ph * t->n1 + pm * i1);     /* F1: harmonic n1 .. n1+1 */
+        c2 = th_sine(ph * (t->n1 + 1u) + pm * i1);
+        s += ((c1 + (((c2 - c1) * t->w1) >> 15)) * a1) >> 15;
+        c1 = th_sine(ph * t->n2 + pm * i2);     /* the whistle: n2 .. n2+1 */
+        c2 = th_sine(ph * (t->n2 + 1u) + pm * i2);
+        s += ((c1 + (((c2 - c1) * t->w2) >> 15)) * a2) >> 15;
+        if (growl) {                            /* kargyraa: AM at f0/2, 1 + g sin */
+            x = th_sine(ph_sub);
+            s += (((s * x) >> 15) * growl) >> 15;
+        }
+        s = (((s * amp) >> 15) * vol) >> 15;
+        s = s > 32000 ? 32000 : s < -32000 ? -32000 : s;
+        out[2u * i] += s;
+        out[2u * i + 1u] += s;
+    }
+    t->ph_sub = ph_sub;
+    t->amp = amp;
+}
+
+/* overtone mode: a key i semitones over the drone plays the harmonic nearest 4 * 2^(i/12), two octaves up,
+ * so a scale over the drone walks the throat singer's harmonics 4..16 */
+static uint32_t th_harm_for(int32_t i)
+{
+    static const uint8_t H[25] = {4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 8, 8, 8, 9, 10, 10, 11, 11, 12, 13, 13, 14, 15, 16};
+    if (i < 0) return 0;
+    return H[i > 24 ? 24 : i];
+}
+#endif

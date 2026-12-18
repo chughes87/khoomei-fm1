@@ -38,8 +38,8 @@ typedef struct {
 
 static const th_style_t TH_STYLE[TH_NSTYLE] = {
     /* name        F1 Hz idx          a1     whistle Hz  idx         a2     body idx      a0   growl lock */
-    {"KHOOMEI",    500, TH_IDX(100),  9000,  700, 2000, TH_IDX(12), 12000, TH_IDX(160), 12000,  0,  80},
-    {"SYGYT",      350, TH_IDX(80),   4500, 1400, 3200, TH_IDX(6),  15000, TH_IDX(110),  8500,  0, 100},
+    {"KHOOMEI",    500, TH_IDX(100),  9000,  700, 2000, TH_IDX(12),  9000, TH_IDX(160), 12000,  0,  80},
+    {"SYGYT",      350, TH_IDX(80),   4500, 1400, 3200, TH_IDX(6),  11000, TH_IDX(110),  8500,  0, 100},
     {"KARGYRAA",   420, TH_IDX(160),  9500,  450, 1100, TH_IDX(60),  8000, TH_IDX(220), 11000, 100, 20},
 };
 
@@ -68,13 +68,13 @@ typedef struct {
     uint32_t step;                              /* f0/2 phase step with jitter */
 } th_t;
 
-static int32_t th_sine(uint32_t ph)             /* a full cycle over 2^32 -> -32767..32767 (Dinghy's parabola, ~0.1 %) */
+#include "throat_sine.h"
+static int32_t th_sine(uint32_t ph)             /* a full cycle over 2^32 -> -32767..32767: a table, linear between steps
+                                                 * (~-100 dB of error; a parabola's -65 dB was audible as grit on the whistle) */
 {
-    int32_t x = (int32_t)ph >> 16, ax = x < 0 ? -x : x, y, ay;
-    y = (x * (32768 - ax)) >> 13;
-    ay = y < 0 ? -y : y;
-    y += ((((y * ay) >> 15) - y) * 7373) >> 15;
-    return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
+    uint32_t i = ph >> 22, fr = (ph >> 7) & 32767u;
+    int32_t a = TH_SINE[i], b = TH_SINE[i + 1u];
+    return a + (((b - a) * (int32_t)fr) >> 15);
 }
 
 static void th_init(th_t *t)

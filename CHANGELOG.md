@@ -1,8 +1,13 @@
 # Changelog
 
-Every Dinghy release. The packages and their build attestations are on the
-[releases page](https://github.com/zvenson/dinghy/releases); the Firmware Hub installs them
-([thefirmwarehub.com](https://thefirmwarehub.com)). Identity: FM-1_99Y (SMK-37 Pro_99Y) for release 0.Y.
+Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
+
+## 0.1 – 2026-12-17
+
+The first Khoomei: Tuvan throat singing on Dinghy 0.6.1. Three styles (khoomei, sygyt, kargyraa), DRONE and OVERTONE
+modes, whistle, lock, growl and vowel on the knobs, mod wheel and CC 74 on the whistle. Untested on hardware.
+
+# Dinghy's changelog (the template Khoomei started from)
 
 ## 0.6.1 – 2026-11-26
 

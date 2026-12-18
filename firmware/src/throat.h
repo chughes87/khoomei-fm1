@@ -59,7 +59,7 @@ typedef struct {
     int32_t amp;
     int32_t r_w, r_1;                           /* whistle and F1 position in harmonics, Q8 (glide) */
     int32_t jit, jit_tgt;                       /* pitch jitter, Q16 deviation */
-    uint32_t rnd;
+    uint32_t rnd, jcount;
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
     uint32_t n1, n2;                            /* lower harmonic of each formant */
@@ -113,15 +113,16 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
     const th_style_t *st = &TH_STYLE[t->style % TH_NSTYLE];
     uint32_t tgt = t->inc_tgt, f1, fw;
     int32_t rw_t, r1_t;
-    /* f0 glides (~20 ms), a little jitter (+-0.25 %, new target every ~12 ms) keeps it alive */
+    /* f0 glides (~20 ms); a slow drift (+-0.05 %) keeps it from sounding frozen */
     if (t->inc < tgt) t->inc += ((tgt - t->inc) >> 4) + 1u;
     else if (t->inc > tgt) t->inc -= ((t->inc - tgt) >> 4) + 1u;
-    if ((t->rnd & 15u) == 0u) {
-        t->jit_tgt = (int32_t)((t->rnd >> 16) & 255u) - 128;   /* -128..127 -> Q16 +-0.2 % */
+    if (++t->jcount >= 128u) {                  /* a new drift target every ~94 ms (the LCG's top bits: its low ones repeat) */
+        t->jcount = 0;
+        t->rnd = t->rnd * 1664525u + 1013904223u;
+        t->jit_tgt = ((int32_t)(t->rnd >> 24) - 128) << 6;   /* +-8192: Q16 of (inc >> 8) = +-0.05 % */
     }
-    t->rnd = t->rnd * 1664525u + 1013904223u;
-    t->jit += (t->jit_tgt - t->jit) >> 3;
-    t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 8) * t->jit) >> 8)) >> 1;   /* (at f0/2) */
+    t->jit += (t->jit_tgt - t->jit) >> 7;       /* slewed over ~90 ms: a slow drift, no steps */
+    t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 12) * (t->jit >> 4)) >> 8)) >> 1;   /* (at f0/2) */
 
     /* F1: the style's vowel, moved +-40 % by VOWEL */
     f1 = TH_HZ(st->f1_hz);

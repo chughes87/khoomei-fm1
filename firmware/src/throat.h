@@ -38,9 +38,9 @@ typedef struct {
 
 static const th_style_t TH_STYLE[TH_NSTYLE] = {
     /* name        F1 Hz idx          a1     whistle Hz  idx         a2     body idx      a0   growl lock */
-    {"KHOOMEI",    500, TH_IDX(100),  9000,  700, 2000, TH_IDX(12), 15000, TH_IDX(160), 12000,  0,  80},
-    {"SYGYT",      350, TH_IDX(80),   4500, 1400, 3200, TH_IDX(6),  19000, TH_IDX(110),  8500,  0, 100},
-    {"KARGYRAA",   420, TH_IDX(160), 11000,  450, 1100, TH_IDX(60),  9000, TH_IDX(220), 13000, 100, 20},
+    {"KHOOMEI",    500, TH_IDX(100),  9000,  700, 2000, TH_IDX(12), 12000, TH_IDX(160), 12000,  0,  80},
+    {"SYGYT",      350, TH_IDX(80),   4500, 1400, 3200, TH_IDX(6),  15000, TH_IDX(110),  8500,  0, 100},
+    {"KARGYRAA",   420, TH_IDX(160),  9500,  450, 1100, TH_IDX(60),  8000, TH_IDX(220), 11000, 100, 20},
 };
 
 typedef struct {
@@ -57,13 +57,14 @@ typedef struct {
     uint32_t inc;                               /* f0 now (glides to inc_tgt) */
     uint32_t ph_sub;                            /* phase at f0/2 */
     int32_t amp;
-    int32_t r_w, r_1;                           /* whistle and F1 position in harmonics, Q8 (glide) */
+    int32_t r_w, r_1, r_ws;                     /* whistle and F1 position in harmonics, Q8 (glide); r_ws: locked, slewed */
     int32_t jit, jit_tgt;                       /* pitch jitter, Q16 deviation */
     uint32_t rnd, jcount;
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
     uint32_t n1, n2;                            /* lower harmonic of each formant */
-    int32_t w1, w2;                             /* crossfade to the upper one, Q15 */
+    int32_t w1, w2;                             /* crossfade to the upper one, Q15: the target for this sub block */
+    int32_t w1_now, w2_now, dw1, dw2;           /* the crossfade per frame: ramps to w1, w2 over the sub block */
     uint32_t step;                              /* f0/2 phase step with jitter */
 } th_t;
 
@@ -83,7 +84,7 @@ static void th_init(th_t *t)
     for (i = 0; i < sizeof *t; i++) p[i] = 0;
     t->inc = t->inc_tgt = TH_HZ(130);
     t->wpos = 400; t->lock = TH_STYLE[0].lock; t->vowel = 64;
-    t->r_w = 8 << 8; t->r_1 = 4 << 8;
+    t->r_w = t->r_ws = 8 << 8; t->r_1 = 4 << 8;
     t->rnd = 0x1234567u;
 }
 
@@ -130,7 +131,12 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
     r1_t = th_ratio(f1, t->inc);
     if (r1_t < (2 << 8)) r1_t = 2 << 8;
     t->r_1 += (r1_t - t->r_1) >> 4;
-    th_split(t->r_1, 0, &t->n1, &t->w1);
+    {
+        uint32_t n0 = t->n1;
+        th_split(t->r_1, 0, &t->n1, &t->w1);
+        t->dw1 = t->n1 == n0 ? (t->w1 - t->w1_now) / (int32_t)TH_SUB : 0;   /* (a new pair: the old one ended where */
+        if (t->n1 != n0) t->w1_now = t->w1;                                   /*  this one starts, no ramp needed) */
+    }
 
     /* the whistle: a harmonic asked for, or the WHISTLE knob across the style's range */
     if (t->harm) rw_t = (int32_t)(t->harm << 8);
@@ -140,7 +146,19 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
     }
     if (rw_t < (3 << 8)) rw_t = 3 << 8;
     t->r_w += (rw_t - t->r_w) >> 5;             /* ~25 ms: a singer's tongue, not a jump */
-    th_split(t->r_w, t->lock, &t->n2, &t->w2);
+    {                                           /* LOCK shapes where the whistle is; then it may move at most ~1
+                                                 * harmonic in 23 ms, so a snap is a quick glide, never a splatter */
+        uint32_t n0 = t->n2, nn;
+        int32_t ww, shaped, d;
+        th_split(t->r_w, t->lock, &nn, &ww);
+        shaped = (int32_t)(nn << 8) + (ww >> 7);
+        d = shaped - t->r_ws;
+        t->r_ws += d > 8 ? 8 : d < -8 ? -8 : d;
+        th_split(t->r_ws, 0, &t->n2, &t->w2);
+        t->w2 = (t->r_ws & 255) << 7;
+        t->dw2 = t->n2 == n0 ? (t->w2 - t->w2_now) / (int32_t)TH_SUB : 0;
+        if (t->n2 != n0) t->w2_now = t->w2;
+    }
 }
 
 /* adds the voice to out (stereo, interleaved), n frames; vol Q15 */
@@ -158,6 +176,7 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
         int32_t m, s, c1, c2, x;
         if (!t->left) { th_control(t); t->left = TH_SUB; }
         t->left--;
+        t->w1_now += t->dw1; t->w2_now += t->dw2;   /* no zipper: the crossfades move a little every frame */
         if (amp < g) { amp += 12; if (amp > g) amp = g; }          /* attack ~60 ms */
         else if (amp > g) { amp -= 4; if (amp < g) amp = g; }     /* release ~180 ms */
         ph_sub += t->step;
@@ -167,10 +186,10 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
         s = (th_sine(ph + pm * bi) * a0) >> 15; /* body */
         c1 = th_sine(ph * t->n1 + pm * i1);     /* F1: harmonic n1 .. n1+1 */
         c2 = th_sine(ph * (t->n1 + 1u) + pm * i1);
-        s += ((c1 + (((c2 - c1) * t->w1) >> 15)) * a1) >> 15;
+        s += ((c1 + (((c2 - c1) * t->w1_now) >> 15)) * a1) >> 15;
         c1 = th_sine(ph * t->n2 + pm * i2);     /* the whistle: n2 .. n2+1 */
         c2 = th_sine(ph * (t->n2 + 1u) + pm * i2);
-        s += ((c1 + (((c2 - c1) * t->w2) >> 15)) * a2) >> 15;
+        s += ((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15;
         if (growl) {                            /* kargyraa: AM at f0/2, 1 + g sin */
             x = th_sine(ph_sub);
             s += (((s * x) >> 15) * growl) >> 15;

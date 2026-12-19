@@ -4,10 +4,13 @@
 and a narrow, loud "whistle" formant that singles out one harmonic of the drone and lets you play melodies on the
 overtone series.
 
-<p align="center"><img src="docs/screen.png" width="240" alt="Khoomei's screen in overtone mode: KHOOMEI, F2 DRONE, HARMONIC 10"></p>
+<p align="center"><img src="docs/screen.png" width="240" alt="Khoomei's screen in overtone mode: KHOOMEI, F2 DRONE, HARMONIC 8"></p>
 
-> **Status: 0.1, untested on hardware.** Built and tested on the host and in the build's own checks; it has not yet
-> been installed on a real FM-1. Install at your own risk; hold **OCT-** while switching on for the USB rescue.
+> **Status: 1.0.** Played on a real FM-1 throughout its development. Installing firmware is at your own risk; hold
+> **OCT-** while switching on for the USB rescue. Package identity `FM-1_959` (every release).
+
+**Install it** from Chrome or Edge, phone or computer, with the FM-1 plugged in by USB:
+<https://chughes87.github.io/khoomei-fm1/install/>, or from the releases page with any FM-1 installer.
 
 ## Playing it
 
@@ -51,7 +54,7 @@ Exactly as Dinghy: Linux x86-64 (or Docker / WSL), Python 3 with Pillow, the Jie
 
 ```sh
 tests/run_host.sh                       # the sound as build/host/dinghy.wav, the screen as PNGs, no FM-1 needed
-./build.sh                              # -> build/khoomei.fwsc, identity FM-1_950
+./build.sh                              # -> build/khoomei.fwsc, identity FM-1_959
 sh tests/run_tests.sh                   # the template's tests
 python3 tools/fm1_install.py build/khoomei.fwsc    # over USB; asks before it writes
 ```

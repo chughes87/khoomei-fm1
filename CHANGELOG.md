@@ -1,6 +1,12 @@
 # Changelog
 
-Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
+Khoomei releases. Identity: FM-1_959 (SMK-37 Pro_959) from 1.0 on, in every release; before it FM-1_95Y for 0.Y.
+
+## 1.0 – 2026-12-19 (FM-1_959)
+
+**The first public release**: 0.9.9's sound and controls. The package identity is FM-1_959 for good (the hub's
+catalogue has it free; 950, which dev builds used, is CS-1's). The Firmware Hub's metadata (`fmhub.json`) and a
+screenshot (`docs/screen.png`).
 
 ## 0.9.9 – 2026-12-19 (FM-1_959)
 

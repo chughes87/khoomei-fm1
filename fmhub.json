@@ -1,6 +1,11 @@
 {
   "displayname": "Khoomei",
-  "what": "Tuvan throat singing on the FM-1: an FM drone with a vowel formant and a sharp whistle formant that picks out single harmonics. Three styles (khoomei, sygyt, kargyraa with its sub-octave growl) and an overtone mode where keys above the drone play its harmonics.",
-  "kinds": ["synth"],
-  "author": "chughes87"
+  "what": "Tuvan throat singing: a drone with a sharp whistle that picks out single harmonics. Khoomei, sygyt and kargyraa styles; keys above the drone play its overtones. Hold and latch modes, MonkSynth-style vowels, sub-octave, gravel, vibrato, vowel drift and reverb.",
+  "kinds": [
+    "synth"
+  ],
+  "author": "chughes87",
+  "image": "docs/screen.png",
+  "color": "#E8B030",
+  "sounds": "none"
 }

@@ -53,7 +53,8 @@ typedef struct {
     volatile uint32_t lock;                     /* 0..127 */
     volatile uint32_t growl;                    /* 0..127 */
     volatile uint32_t vowel;                    /* 0..127, 64 = the style's own F1 */
-    volatile uint32_t breath, wobble, jitter;   /* the FX page, 0..127, all 0 by default: then the sound is 0.1's, bit for bit */
+    volatile uint32_t breath, wobble, jitter;
+    volatile uint32_t gravel;                   /* GRAVEL 0..127 (0 by default: the voice as it was) */   /* the FX page, 0..127, all 0 by default: then the sound is 0.1's, bit for bit */
     /* the ISR's own */
     uint32_t inc;                               /* f0 now (glides to inc_tgt) */
     uint32_t ph_sub;                            /* phase at f0/2 */
@@ -63,6 +64,8 @@ typedef struct {
     uint32_t rnd, jcount;
     uint32_t frnd, fcount, nrnd, wph1, wph2, wph3;   /* FX: their own random numbers and counters (the voice's stay as 0.1's) */
     int32_t jt, jt1, jt2, lp1, lp2, amod;
+    uint32_t gph, grnd, gcyc, gburst;           /* GRAVEL: the last phase, its random numbers, odd/even cycle, crackle left */
+    int32_t ga, gt;                             /* GRAVEL: this cycle's level (smoothed) and its target */
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
     uint32_t n1, n2;                            /* lower harmonic of each formant */
@@ -88,7 +91,7 @@ static void th_init(th_t *t)
     t->inc = t->inc_tgt = TH_HZ(130);
     t->wpos = 400; t->lock = TH_STYLE[0].lock; t->vowel = 64;
     t->r_w = t->r_ws = 8 << 8; t->r_1 = 4 << 8;
-    t->rnd = 0x1234567u; t->frnd = 0x13579BDu; t->nrnd = 0x2468ACEu; t->amod = 32767;
+    t->rnd = 0x1234567u; t->frnd = 0x13579BDu; t->nrnd = 0x2468ACEu; t->amod = 32767; t->grnd = 0x5A5A5A5u; t->ga = t->gt = 32767;
 }
 
 /* where a formant at phase step f sits over f0 (step inc), in harmonics Q8: f / inc * 256, 32-bit only */
@@ -186,7 +189,7 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
     uint32_t i, ph_sub = t->ph_sub;
     int32_t amp = t->amp, g = t->gate;
     int32_t growl = (int32_t)t->growl * 258;    /* 0..32766 */
-    int32_t breath = (int32_t)t->breath * 200, amod = t->amod, wob_on = t->wobble != 0u;
+    int32_t breath = (int32_t)t->breath * 200, amod = t->amod, wob_on = t->wobble != 0u, gv = (int32_t)t->gravel;
     uint32_t bi = st->b_idx, i1 = st->f1_idx, i2 = st->w_idx;
     int32_t a0 = st->a0, a1 = st->a1, a2 = st->a2;
     if (!amp && !g) { t->left = 0; return; }    /* silent: costs nothing */
@@ -206,6 +209,29 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
         c1 = th_sine(ph * t->n1 + pm * i1);     /* F1: harmonic n1 .. n1+1 */
         c2 = th_sine(ph * (t->n1 + 1u) + pm * i1);
         s += ((c1 + (((c2 - c1) * t->w1_now) >> 15)) * a1) >> 15;
+        if (gv) {                               /* GRAVEL, on the drone only (body + vowel; the whistle stays clear): each
+                                                 * glottal cycle its own random level, every other one weaker (period
+                                                 * doubling: the rough f0/2 of a rasping voice), a crackle at each closure */
+            if (ph < t->gph) {                  /* a new cycle */
+                int32_t r;
+                t->grnd = t->grnd * 1664525u + 1013904223u;
+                r = (int32_t)(t->grnd >> 17);   /* 0..32767 */
+                t->gt = 32767 - ((((r * gv) >> 7) * 3) >> 2);
+                t->gcyc ^= 1u;
+                if (t->gcyc) t->gt = (t->gt * (32767 - gv * 160)) >> 15;
+                t->gburst = 40u;
+            }
+            t->ga += (t->gt - t->ga) >> 4;
+            s = (s * t->ga) >> 15;
+            if (t->gburst) {
+                int32_t nz;
+                t->grnd = t->grnd * 1664525u + 1013904223u;
+                nz = (int32_t)t->grnd >> 17;    /* +-16384 */
+                s += (((nz * gv) >> 9) * (int32_t)t->gburst) / 40;
+                t->gburst--;
+            }
+        }
+        t->gph = ph;
         c1 = th_sine(ph * t->n2 + pm * i2);     /* the whistle: n2 .. n2+1 */
         c2 = th_sine(ph * (t->n2 + 1u) + pm * i2);
         s += ((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15;

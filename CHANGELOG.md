@@ -2,6 +2,13 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.7 – 2026-12-19 (FM-1_957)
+
+**GRAVEL on the SELECT knob.** Turn SELECT for a rough, rasping drone: each glottal cycle at its own random level,
+every other one weaker (period doubling, the rough sub-octave of a rasping voice), and a small crackle at each closure.
+Only the drone gets it: the whistle stays clear. 0 (the default) is the voice exactly as before, checked by rendering.
+Saved settings start fresh once.
+
 ## 0.6 – 2026-12-19 (FM-1_956)
 
 **HOLD on ARP.** Press ARP (it lights): the next note latches as the drone and keeps sounding after you let go. Every

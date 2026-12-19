@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.2 – 2026-12-19
+
+**Realism on FX.** Breath noise (band-passed, pulsing with the glottis), a slow wobble of the drone's pitch and level,
+and a smoothed pitch jitter, each on a knob of the new FX page and saved. On by default at gentle settings; SELECT on the
+FX page switches them off and on. Settings from 0.1 start fresh once.
+
 ## 0.1 – 2026-12-17
 
 The first Khoomei: Tuvan throat singing on Dinghy 0.6.1. Three styles (khoomei, sygyt, kargyraa), DRONE and OVERTONE

@@ -12,6 +12,8 @@
  *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
  *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
  *   ALGORITHM  VOWEL: moves the first formant (o .. a)
+ *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER; SELECT pressed =
+ *              all off / back to the defaults; FX again = back
  *   OCT- OCT+  the octave (kept in flash)
  *   PRESETS    the MIDI channel: OMNI (in: all, out: 1) or 1..16
  *   PLAY       starts / stops the transport (our own tempo; with a MIDI clock coming in, the master leads)
@@ -142,11 +144,11 @@ static int quiet(void)                          /* nothing sounds, not even a re
 #include "kit_backup.h"                         /* the backup page: settings, blobs, slots to a file and back */
 
 /* ---- what survives a power-off (add yours, up to SECTOR_MAX bytes) */
-#define SET_VER 1u                              /* (Khoomei's own store: STORE_MAGIC "KHOM") */
+#define SET_VER 2u                              /* (Khoomei's own store: STORE_MAGIC "KHOM") */
 static struct {
     uint8_t oct, ch, ver, sync_int, tempo, click, link, mode;
-    uint8_t style, wpos, lock, growl, vowel, pad[3];   /* the voice: wpos, lock, growl, vowel 0..127 */
-} set = {0, 0, SET_VER, 0, 120, 0, 0, 0, TH_KHOOMEI, 50, 80, 0, 64, {0, 0, 0}};
+    uint8_t style, wpos, lock, growl, vowel, breath, wobble, jitter;   /* the voice and the FX page, 0..127 */
+} set = {0, 0, SET_VER, 0, 120, 0, 0, 0, TH_KHOOMEI, 50, 80, 0, 64, 45, 40, 25};
 
 static void set_check(void)
 {
@@ -157,12 +159,14 @@ static void set_check(void)
     if (set.link > 1u) set.link = 0;            /* (CONTROL is never where a power-on starts) */
     if (set.style >= TH_NSTYLE) set.style = TH_KHOOMEI;
     set.wpos &= 127u; set.lock &= 127u; set.growl &= 127u; set.vowel &= 127u;
+    set.breath &= 127u; set.wobble &= 127u; set.jitter &= 127u;
 }
 static void set_load(void)
 {
     if (settings_load(&set, sizeof set) || set.ver != SET_VER) {
         set.oct = 0; set.ch = 0; set.ver = SET_VER; set.sync_int = 0; set.tempo = 120; set.click = 0; set.link = 0;
         set.mode = 0; set.style = TH_KHOOMEI; set.wpos = 50; set.lock = TH_STYLE[0].lock; set.growl = 0; set.vowel = 64;
+        set.breath = 45; set.wobble = 40; set.jitter = 25;
     }
     set_check();
 }
@@ -172,6 +176,7 @@ static void voice_params(void)                  /* the settings -> the ISR's voi
     w += midi_mod;                              /* the mod wheel pushes the whistle up */
     if (w > 127u) w = 127u;
     th.style = set.style; th.wpos = w * 1023u / 127u; th.lock = set.lock; th.growl = set.growl; th.vowel = set.vowel;
+    th.breath = set.breath; th.wobble = set.wobble; th.jitter = set.jitter;
     ot_mode = set.mode;
 }
 
@@ -249,6 +254,20 @@ static void draw_status(int32_t oct)
     draw_text_box(0, 212, 240, &FONT_S, s, C_OFF, 1);
 }
 
+static void draw_fx(void)                       /* the FX page: the realism */
+{
+    char s[40], *p;
+    lcd_fill(0, 82, 240, 130, C_BLACK);
+    draw_text_box(0, 82, 240, &FONT_S, "FX  REALISM", C_ACC, 1);
+    p = put(s, "K1 BREATH  "); put_u(p, set.breath);
+    draw_text_box(0, 112, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K2 WOBBLE  "); put_u(p, set.wobble);
+    draw_text_box(0, 136, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K3 JITTER  "); put_u(p, set.jitter);
+    draw_text_box(0, 160, 240, &FONT_S, s, C_TXT, 1);
+    draw_text_box(0, 190, 240, &FONT_S, "SELECT = OFF / ON   FX = BACK", C_OFF, 1);
+}
+
 static void draw_global(void)                   /* the GLOBAL page, all of it */
 {
     char s[40], *p;
@@ -280,7 +299,7 @@ static void app_idle(void)
 static void app_main(void)
 {
     uint32_t prev = 0, k, t_change = 0, dirty = 0, lit_drawn = ~0u, note_drawn = ~0u, status_drawn = ~0u;
-    uint32_t midi_drawn = ~0u, page = 0, page_drawn = ~0u;   /* page: 0 the keyboard, 1 GLOBAL */
+    uint32_t midi_drawn = ~0u, page = 0, page_drawn = ~0u;   /* page: 0 the keyboard, 1 GLOBAL, 2 FX */
     uint8_t keyheld[27] = {0};                  /* the note each key plays */
 #if BOARD_SMK37
     static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};   /* white key -> key */
@@ -356,7 +375,8 @@ static void app_main(void)
         if (b & (1u << BTN_OCT_DOWN) && oct > -2) { set.oct = (uint8_t)(oct - 1); dirty = 1; t_change = fm1_ms; }
         if (b & (1u << BTN_OCT_UP) && oct < 2) { set.oct = (uint8_t)(oct + 1); dirty = 1; t_change = fm1_ms; }
         if (b & (1u << BTN_PLAY)) clock_toggle();
-        if (b & (1u << BTN_GLO)) page ^= 1u;
+        if (b & (1u << BTN_GLO)) page = page == 1u ? 0u : 1u;
+        if (b & (1u << BTN_FX)) page = page == 2u ? 0u : 2u;
         if (b & (1u << BTN_HOME)) page = 0;
         if ((e = link_enc_take(ENC_PRESETS)) != 0) {   /* detents turned since the last call */
             int32_t c = (int32_t)set.ch + e;
@@ -374,6 +394,18 @@ static void app_main(void)
             if (b & (1u << BTN_SEL)) { link_set(link_mode + 1u); set.link = link_mode; chg = 1; }
             if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }
             if (link_mode == 2u) { all_off(); continue; }
+        } else if (page == 2u) {                /* FX: the realism */
+            int32_t c;
+            uint32_t chg = 0;
+            if ((e = link_enc_take(ENC_KNOB1)) != 0) { c = (int32_t)set.breath + e * 4; set.breath = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.wobble + e * 4; set.wobble = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.jitter + e * 4; set.jitter = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if (b & (1u << BTN_SEL)) {          /* SELECT pressed: all three off, or back to the defaults */
+                if (set.breath || set.wobble || set.jitter) set.breath = set.wobble = set.jitter = 0;
+                else { set.breath = 45; set.wobble = 40; set.jitter = 25; }
+                chg = 1;
+            }
+            if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }
         } else {                                /* the voice */
             int32_t c;
             uint32_t chg = 0;
@@ -404,6 +436,7 @@ static void app_main(void)
         fm1_led_key(BTN_OCT_DOWN, oct < 0);
         fm1_led_key(BTN_OCT_UP, oct > 0);
         fm1_led_key(BTN_GLO, page == 1u);
+        fm1_led_key(BTN_FX, page == 2u);
         {
             static uint32_t beat_seen, beat_t;   /* PLAY: lit while it runs, out for a moment on each beat */
             if (clk_ui_beat != beat_seen) { beat_seen = clk_ui_beat; beat_t = fm1_ms; }
@@ -421,6 +454,7 @@ static void app_main(void)
         if (page != (page_drawn & 0xFFu) || page_drawn == ~0u) {
             page_drawn = page;
             if (page == 1u) draw_global();
+            else if (page == 2u) draw_fx();
             else { lcd_fill(0, 82, 240, 130, C_BLACK); lit_drawn = note_drawn = midi_drawn = ~0u; }
         }
         if (page == 0u) {                       /* redraw only what changed */

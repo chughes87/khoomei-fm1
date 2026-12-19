@@ -22,7 +22,7 @@ overtone series.
 | **KNOB 2** | WHISTLE: where the whistle sits; turn it to play melodies by hand. The mod wheel and CC 74 move it too |
 | **KNOB 3** | LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one (as singers do) |
 | **KNOB 4** | GROWL: kargyraa's sub-octave |
-| **ALGORITHM** | VOWEL: moves the first formant |
+| **ALGORITHM** | VOWEL: the mouth shape, U .. O .. THROAT (the middle, the style's own sound) .. A .. E .. I, with the five vowels' formants from MonkSynth. The screen names the vowel as you turn |
 | **FX** | The REALISM page: KNOB 1 BREATH (breath noise pulsing with the voice), KNOB 2 WOBBLE (slow drift of the drone's pitch and level), KNOB 3 JITTER (small random pitch movement), KNOB 4 GRAVEL (a rough, rasping drone; the whistle stays clear). All four are off by default (the pure voice); press SELECT there to switch them on at gentle settings / off again. FX again returns |
 | **OCT- OCT+**, **GLO**, **PLAY** | octave, the GLOBAL page (MIDI channel, tempo, sync, VIBE LINK), transport, as in Dinghy |
 

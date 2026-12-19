@@ -15,7 +15,7 @@
  *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
  *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
  *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
- *   ALGORITHM  VOWEL: moves the first formant (o .. a)
+ *   ALGORITHM  VOWEL: the mouth, U .. O .. THROAT (64, the style's own) .. A .. E .. I (MonkSynth's vowels)
  *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER, KNOB 4 GRAVEL (a rough, rasping
  *              drone; the whistle stays clear); SELECT pressed =
  *              all off / back to the defaults; FX again = back
@@ -98,7 +98,7 @@ static const uint32_t INC_C9[12] = {            /* MIDI 120..131 (C9..B9); lower
 static uint32_t last_note = 255, last_harm;
 static uint8_t held[16];                        /* the notes held, in the order they came */
 static uint32_t nheld, ot_mode;                 /* ot_mode: 0 DRONE, 1 OVERTONE */
-static uint32_t gravel_t = 0x80000000u;          /* when GRAVEL was last turned (the voice line shows it 1.5 s) */
+static uint32_t vowel_t = 0x80000000u;           /* when VOWEL was last turned (the voice line shows it 1.5 s) */
 static uint32_t wlatch_on, wlatched;             /* WHISTLE LATCH (the ENV button): a released harmonic stays */
 static uint32_t hold_on, hold_drone = 255;      /* HOLD (the ARP button): the first note latches as the drone, every note
                                                  * after it is a harmonic at its own pitch, whatever the octave */
@@ -321,7 +321,14 @@ static void draw_voice(void)                    /* the drone and where the whist
         if (last_note >= 12u) *p++ = (char)('0' + last_note / 12u - 1u), *p = 0;
         p = put(p, " DRONE   ");
     }
-    if (fm1_ms - gravel_t < 1500u) { p = put(s, "GRAVEL "); put_u(p, set.gravel); draw_text_box(0, 120, 240, &FONT_S, s, C_ACC, 1); return; }
+    if (fm1_ms - vowel_t < 1500u) {
+        uint32_t v = set.vowel;
+        p = put(s, "VOWEL ");
+        p = put(p, v < 16u ? "U " : v < 48u ? "O " : v < 74u ? "THROAT " : v < 95u ? "A " : v < 117u ? "E " : "I ");
+        put_u(p, v);
+        draw_text_box(0, 120, 240, &FONT_S, s, C_ACC, 1);
+        return;
+    }
     if (hold_on && hold_drone > 127u) { draw_text_box(0, 120, 240, &FONT_S, "HOLD: PLAY A DRONE NOTE", C_ACC, 1); return; }
     if ((nheld || hold_drone < 128u) && th.harm) { p = put(p, "HARMONIC "); put_u(p, th.harm); }
     else { p = put(p, "WHISTLE "); put_u(p, set.wpos); }
@@ -339,6 +346,7 @@ static void draw_ladder(void)                   /* the overtone ladder: harmonic
         wv = d < 256 ? 256 - d : 0;             /* the whistle's share of this harmonic, /256 */
         d = h * 256 - r1; d = d < 0 ? -d : d;
         fv = d < 384 ? 384 - d : 0;             /* the vowel's, /384 */
+        if (th.a3) { d = h * 256 - th.r_3; d = d < 0 ? -d : d; if (d < 384 && 384 - d > fv) fv = 384 - d; }   /* (VOWEL's F2) */
         bar = 4 + (h <= 2 ? 14 : 0) + fv * 20 / 384 + wv * 48 / 256;
         if (bar > 54) bar = 54;
         if (!on) bar = 3;
@@ -536,7 +544,7 @@ static void app_main(void)
                 set.lock = TH_STYLE[set.style].lock; set.growl = TH_STYLE[set.style].growl;
                 chg = 1; note_drawn = ~0u;
             }
-            if ((e = link_enc_take(ENC_ALGORITHM)) != 0) { c = (int32_t)set.vowel + e * 2; set.vowel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_ALGORITHM)) != 0) { c = (int32_t)set.vowel + e * 2; set.vowel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); vowel_t = fm1_ms; chg = 1; }
             if (b & (1u << BTN_SEL)) { set.mode ^= 1u; all_off(); chg = 1; }
             if (chg) { dirty = 1; t_change = fm1_ms; midi_drawn = ~0u; status_drawn = ~0u; }
         }
@@ -586,7 +594,7 @@ static void app_main(void)
             }
             if (last_note != note_drawn) { note_drawn = last_note; draw_note(); }
             if ((st = last_note | (nheld || hold_drone < 128u ? th.harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24 | hold_on << 25 |
-                      (hold_drone < 128u) << 26 | (uint32_t)(fm1_ms - gravel_t < 1500u) << 27 | (uint32_t)set.gravel << 28) != midi_drawn) {
+                      (hold_drone < 128u) << 26 | (uint32_t)(fm1_ms - vowel_t < 1500u) << 27 | (uint32_t)set.vowel << 28) != midi_drawn) {
                 midi_drawn = st; draw_voice();
             }
         }

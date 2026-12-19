@@ -66,6 +66,7 @@ typedef struct {
     int32_t jt, jt1, jt2, lp1, lp2, amod;
     uint32_t gph, grnd, gcyc, gburst;           /* GRAVEL: the last phase, its random numbers, odd/even cycle, crackle left */
     int32_t ga, gt;                             /* GRAVEL: this cycle's level (smoothed) and its target */
+    uint32_t n3; int32_t r_3, w3, w3_now, dw3, a3, a3_now;   /* VOWEL's second formant (0 at the centre: as before) */
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
     uint32_t n1, n2;                            /* lower harmonic of each formant */
@@ -146,9 +147,32 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
         t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 12) * (dev >> 4)) >> 8)) >> 1;
     } else t->amod = 32767;
 
-    /* F1: the style's vowel, moved +-40 % by VOWEL */
-    f1 = TH_HZ(st->f1_hz);
-    f1 = (uint32_t)((int32_t)f1 + (int32_t)(f1 >> 8) * ((int32_t)t->vowel - 64) * 8 / 5);   /* f1 (1 + 0.4 (v-64)/64) */
+    /* F1 and F2: VOWEL walks the mouth U .. O .. (the style's own, 64) .. A .. E .. I, the five vowels and formants of
+     * MonkSynth (JonET, MIT). At 64 the voice is exactly as before: the style's F1 and no second formant. */
+    {
+        static const int16_t VP[6] = {0, 32, 64, 84, 106, 127}, F1[6] = {280, 450, 0, 800, 350, 270},
+                             F2[6] = {600, 800, 0, 1150, 2000, 2140};
+        int32_t v = (int32_t)(t->vowel > 127u ? 127u : t->vowel), k = 0, a, b, f2a, f2b, d;
+        while (k < 4 && v > VP[k + 1]) k++;
+        a = k == 2 ? (int32_t)st->f1_hz : F1[k];
+        b = k + 1 == 2 ? (int32_t)st->f1_hz : F1[k + 1];
+        f1 = TH_HZ(a + (b - a) * (v - VP[k]) / (VP[k + 1] - VP[k]));
+        f2a = k == 2 ? 800 : F2[k];             /* (through the centre: O's F2 to A's, silent at 64) */
+        f2b = k + 1 == 2 ? 1150 : F2[k + 1];
+        if (k == 1) f2b = 800 + (1150 - 800) * 32 / 52;
+        if (k == 2) f2a = 800 + (1150 - 800) * 32 / 52;
+        d = v - 64; d = d < 0 ? -d : d;
+        t->a3 = d >= 16 ? 5500 : d * 5500 / 16;
+        if (t->a3) {
+            int32_t r3 = th_ratio(TH_HZ(f2a + (f2b - f2a) * (v - VP[k]) / (VP[k + 1] - VP[k])), t->inc);
+            uint32_t n0 = t->n3;
+            if (r3 < (2 << 8)) r3 = 2 << 8;
+            t->r_3 = t->r_3 ? t->r_3 + ((r3 - t->r_3) >> 4) : r3;
+            th_split(t->r_3, 0, &t->n3, &t->w3);
+            t->dw3 = t->n3 == n0 ? (t->w3 - t->w3_now) / (int32_t)TH_SUB : 0;
+            if (t->n3 != n0) t->w3_now = t->w3;
+        } else t->dw3 = 0;
+    }
     r1_t = th_ratio(f1, t->inc);
     if (r1_t < (2 << 8)) r1_t = 2 << 8;
     t->r_1 += (r1_t - t->r_1) >> 4;
@@ -232,6 +256,15 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
             }
         }
         t->gph = ph;
+        if (t->a3 || t->a3_now) {               /* VOWEL's second formant, away from the centre */
+            int32_t d3 = t->a3 - t->a3_now;
+            t->a3_now += d3 >> 6;
+            if (d3 > -64 && d3 < 64) t->a3_now = t->a3;
+            t->w3_now += t->dw3;
+            c1 = th_sine(ph * t->n3 + pm * i1);
+            c2 = th_sine(ph * (t->n3 + 1u) + pm * i1);
+            s += ((c1 + (((c2 - c1) * t->w3_now) >> 15)) * t->a3_now) >> 15;
+        }
         c1 = th_sine(ph * t->n2 + pm * i2);     /* the whistle: n2 .. n2+1 */
         c2 = th_sine(ph * (t->n2 + 1u) + pm * i2);
         s += ((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15;

@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.3 – 2026-12-19 (FM-1_959)
+
+**A wider VOWEL (ALGORITHM).** It now walks the mouth from U through O to THROAT (the middle, 64: the style's own
+sound, exactly as before) and on through A, E and I, with the five vowels' formants from MonkSynth (JonET, MIT; as in
+MONK-1). Away from the middle a second vowel formant joins the first. The screen names the vowel as you turn.
+
 ## 0.9.2 – 2026-12-19 (FM-1_959)
 
 **GRAVEL on the FX page, KNOB 4**, beside BREATH, WOBBLE and JITTER. SELECT there turns all four off (and back on

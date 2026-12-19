@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.5 – 2026-12-19 (FM-1_955)
+
+**OVERTONE mode by default.** Hold a low key for the drone and play keys above it for the whistle, from power-on.
+0.4's settings reset had put it back in DRONE mode, where the newest key moves the drone. SELECT still switches.
+The voice is unchanged.
+
 ## 0.4 – 2026-12-19 (FM-1_954)
 
 **The voice is 0.1's again.** 0.2's realism, on by default, took the throat singing out of it. The engine is back to

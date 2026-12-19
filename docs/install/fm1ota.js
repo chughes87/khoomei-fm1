@@ -90,13 +90,8 @@ class Link {
     }
     return this.q.shift() || null;
   }
-  // let go of the ports too: on Android a port this page holds open stays busy for every other page and app
-  // (the Firmware Hub, another installer) until the tab is closed (Khoomei, 2026-12-19)
-  close() {
-    this.input.onmidimessage = null;
-    try { this.input.close(); } catch (_) {}
-    try { this.output.close(); } catch (_) {}
-  }
+  close() { this.input.onmidimessage = null; }   // (the ports stay open while the page works: index.html lets go
+                                                 //  of all of them when an install ends, so other pages can have them)
 }
 
 async function handshake(link, tries = 3) {

@@ -8,8 +8,8 @@
  *              (a scale over the drone walks harmonics 4..16: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th)
  *   SEL        DRONE / OVERTONE mode
  *   ENV        WHISTLE LATCH: a released harmonic key leaves the whistle where it was, until the next one
- *   ARP        HOLD: the next note latches as the drone; after it every key plays the harmonic nearest its own pitch
- *              (change octave freely); ARP again = off, the drone stops
+ *   ARP        HOLD: the next note latches as the drone; after it the keys are the harmonics in a row, one key one
+ *              harmonic: OCT-2's leftmost key the 3rd (the whistle's lowest), each key up the next; ARP again = off
  *   PRESETS    STYLE: KHOOMEI, SYGYT, KARGYRAA (any page)
  *   KNOB 1     STYLE too
  *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
@@ -100,39 +100,31 @@ static uint8_t held[16];                        /* the notes held, in the order 
 static uint32_t nheld, ot_mode;                 /* ot_mode: 0 DRONE, 1 OVERTONE */
 static uint32_t vowel_t = 0x80000000u;           /* when VOWEL was last turned (the voice line shows it 1.5 s) */
 static uint32_t wlatch_on, wlatched;             /* WHISTLE LATCH (the ENV button): a released harmonic stays */
-static uint32_t hold_on, hold_drone = 255;      /* HOLD (the ARP button): the first note latches as the drone, every note
+static uint32_t hold_fresh, hold_on, hold_drone = 255;      /* HOLD (the ARP button): the first note latches as the drone, every note
                                                  * after it is a harmonic at its own pitch, whatever the octave */
 static uint32_t note_inc(uint32_t note) { return INC_C9[note % 12u] >> (10u - note / 12u); }
 
-/* HOLD: the harmonic nearest the key's own pitch over the drone, so OCT+ / OCT- move it by octaves: harmonics 3..24
- * (the whistle's range). Keys under the 3rd harmonic go up by octaves, keys over the 24th down by octaves. */
-static uint32_t hold_harm(int32_t iv)
+/* HOLD: the keys laid straight onto the harmonics, one key (black or white) one harmonic up: the lowest key of the
+ * keyboard (F1: OCT-2, the leftmost key) is the lowest the whistle can sing, the 3rd harmonic, and each key after it
+ * the next one, up to the 32nd or as high as keeps the whistle under 8 kHz over this drone. */
+#define HOLD_KEY0 29                            /* F1: key 0 at OCT-2 */
+static uint32_t hold_harm(uint32_t note, uint32_t inc)
 {
-    static const uint16_t CENTS[22] = {1902, 2400, 2786, 3102, 3369, 3600, 3804, 3986, 4151, 4302, 4441,
-                                       4569, 4688, 4800, 4905, 5004, 5098, 5186, 5271, 5351, 5428, 5502};
-    uint32_t n, best = 0;
-    int32_t c, d, bd = 0x7FFFFFFF;
-    while (iv < 16) iv += 12;                   /* (16 semitones: halfway between the 2nd and the 3rd) */
-    while (iv > 55) iv -= 12;
-    c = iv * 100;
-    for (n = 0; n < 22u; n++) {
-        d = c - (int32_t)CENTS[n];
-        if (d < 0) d = -d;
-        if (d < bd) { bd = d; best = n; }
-    }
-    return best + 3u;
+    int32_t n = 3 + (int32_t)note - HOLD_KEY0;
+    int32_t top = (int32_t)(TH_HZ(8000) / (inc ? inc : 1u));
+    if (top > 32) top = 32;
+    if (n > top) n = top;
+    return (uint32_t)(n < 3 ? 3 : n);
 }
 
 static void voice_update(void)                  /* the held notes -> drone, harmonic, gate */
 {
     uint32_t i, drone, mel = 255;
     if (hold_on && hold_drone < 128u) {         /* HOLD: the latched drone; the newest key the harmonic nearest its pitch */
-        int32_t iv;
         drone = hold_drone;
-        for (i = nheld; i-- > 0;) if (held[i] != drone) { mel = held[i]; break; }
+        for (i = nheld; i-- > 0;) if (!hold_fresh || held[i] != drone) { mel = held[i]; break; }
         if (mel < 128u) {
-            iv = (int32_t)mel - (int32_t)drone;
-            th.harm = hold_harm(iv);
+            th.harm = hold_harm(mel, note_inc(drone));
             wlatched = th.harm;
         } else th.harm = wlatch_on ? wlatched : 0u;
         drone_inc = note_inc(drone);
@@ -161,7 +153,7 @@ static void play(uint32_t note, uint32_t vel)
     uint32_t i;
     if (note > 127u || !vel) return;
     for (i = 0; i < nheld; i++) if (held[i] == note) return;
-    if (hold_on && hold_drone > 127u) hold_drone = (uint8_t)note;   /* HOLD: the first note is the drone */
+    if (hold_on && hold_drone > 127u) { hold_drone = (uint8_t)note; hold_fresh = 1; }   /* HOLD: the first note is the drone */
     if (nheld == sizeof held) { for (i = 1; i < nheld; i++) held[i - 1u] = held[i]; nheld--; }
     held[nheld++] = (uint8_t)note;
     voice_update();
@@ -171,6 +163,7 @@ static void stop(uint32_t note)
     uint32_t i, j;
     for (i = j = 0; i < nheld; i++) if (held[i] != note) held[j++] = held[i];
     nheld = j;
+    if (note == hold_drone) hold_fresh = 0;     /* (the drone's own key let go: from now on it is a harmonic key too) */
     voice_update();
 }
 static void all_off(void)
@@ -338,9 +331,10 @@ static void draw_voice(void)                    /* the drone and where the whist
 static void draw_ladder(void)                   /* the overtone ladder: harmonics 1..16 of the drone, the whistle in gold */
 {
     int32_t h, rw = th.r_ws, r1 = th.r_1, on = th.amp > 200;   /* (the ISR's values: 32-bit reads) */
+    int32_t nh = hold_on ? 32 : 16, sp = 224 / nh;   /* (HOLD reaches the 32nd: thinner bars) */
     cv_begin(240, 56, C_BLACK);
-    for (h = 1; h <= 16; h++) {
-        int32_t x = 9 + (h - 1) * 14, d, wv, fv, bar;
+    for (h = 1; h <= nh; h++) {
+        int32_t x = 9 + (h - 1) * sp, d, wv, fv, bar;
         uint16_t c;
         d = h * 256 - rw; d = d < 0 ? -d : d;
         wv = d < 256 ? 256 - d : 0;             /* the whistle's share of this harmonic, /256 */
@@ -351,7 +345,7 @@ static void draw_ladder(void)                   /* the overtone ladder: harmonic
         if (bar > 54) bar = 54;
         if (!on) bar = 3;
         c = wv > 64 && on ? C_GOLD : fv > 96 && on ? RGB(110, 150, 220) : RGB(60, 70, 96);
-        cv_rect(x, 56 - bar, 11, bar, c);
+        cv_rect(x, 56 - bar, sp - 3, bar, c);
     }
     cv_blit(0, 140);
 }

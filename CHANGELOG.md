@@ -2,6 +2,13 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.4 – 2026-12-19 (FM-1_959)
+
+**HOLD lays the harmonics on the keys in a row.** After the drone, each key (black or white) is one harmonic: the
+leftmost key at OCT-2 is the 3rd, the lowest the whistle can sing, the next key the 4th, and so on up to the 32nd (or
+as high as keeps the whistle under 8 kHz over the drone). OCT+ is 12 harmonics up. The drone's own key is a harmonic
+key too once you let go of it. The overtone ladder shows 32 harmonics in HOLD. The voice is unchanged.
+
 ## 0.9.3 – 2026-12-19 (FM-1_959)
 
 **A wider VOWEL (ALGORITHM).** It now walks the mouth from U through O to THROAT (the middle, 64: the style's own

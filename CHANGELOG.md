@@ -1,6 +1,11 @@
 # Changelog
 
-Khoomei releases. Identity: FM-1_959 (SMK-37 Pro_959) from 1.0 on, in every release; before it FM-1_95Y for 0.Y.
+Khoomei releases. Identity: FM-1_946640 (SMK-37 Pro_946640) from 1.2 on, in every release; 1.0 and 1.1 were FM-1_959, before them FM-1_95Y for 0.Y.
+
+## 1.2 – 2026-12-19 (FM-1_946640)
+
+**Its own package identity: FM-1_946640**, in every release from now on. FM-1_959 turned out to be another firmware's
+(textura) on the Firmware Hub. The sound and the controls are 1.1's.
 
 ## 1.1 – 2026-12-19 (FM-1_959)
 

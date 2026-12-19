@@ -7,5 +7,6 @@
   "author": "chughes87",
   "image": "docs/screen.png",
   "color": "#E8B030",
-  "sounds": "none"
+  "sounds": "none",
+  "verify": "hub-14e268c6"
 }

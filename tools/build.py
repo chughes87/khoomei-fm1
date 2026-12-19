@@ -55,14 +55,14 @@ SDK_SHA256 = {
 }
 
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
-BOARD_PREFIX = {"fm1": "FM-1_95", "smk37": "SMK-37 Pro_95"}   # identity: prefix + "9", always (IDENT_DIGIT)
-IDENT_DIGIT = "9"                   # Khoomei is FM-1_959 in every build: free in the hub's catalogue (2026-12-19; 950 is CS-1)
+BOARD_PREFIX = {"fm1": "FM-1_94664", "smk37": "SMK-37 Pro_94664"}   # identity: prefix + IDENT_DIGIT, always
+IDENT_DIGIT = "0"                   # Khoomei is FM-1_946640 in every build (1.2 on; 959 turned out to be textura's)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}   # smk37: one keyboard, three names
 DATA_FAMILY = "KHOOMEI"              # the SMK store's owner tag (store.h): 1..7 of A-Z 0-9. Your fork: your own
 SCREEN_NAME = "KHOOMEI"              # the update loader's screen (FM-1, ldr_screen.c): the name and its colour (RGB565)
 SCREEN_COLOUR = 0xFD20              # amber, #FFA500
-PRODUCT = "FM-1_959"                # Khoomei (see IDENT_DIGIT)
+PRODUCT = "FM-1_946640"             # Khoomei (see IDENT_DIGIT)
 VERSION = None                      # APP_VER for release builds
 
 
@@ -299,7 +299,7 @@ def mmio_check():
 def main():
     global PRODUCT, VERSION, BOARD, APP_SLOT
     ap = argparse.ArgumentParser()
-    ap.add_argument("--release", metavar="X.Y", help="release build: version string X.Y (the identity stays FM-1_959)")
+    ap.add_argument("--release", metavar="X.Y", help="release build: version string X.Y (the identity stays FM-1_946640)")
     ap.add_argument("--board", choices=sorted(BOARD_PREFIX), default=None,
                     help="target board: fm1 (default) or smk37 (default: $BOARD, else fm1)")
     ap.add_argument("--model", choices=sorted(MODELS), default=None,

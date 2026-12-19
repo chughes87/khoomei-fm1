@@ -56,11 +56,11 @@ done
 $CC -DBOARD_SMK37=1 -o "$OUT/ldr_test_smk" tests/ldr_test.c
 run "update loader, SMK-37: app area 0x4000-0x9CFFF, protected ranges untouched" "$OUT/ldr_test_smk" "$OUT/smk_old.fwsc" "$OUT/smk_new.fwsc"
 found=0
-for m in ":SMK-37 Pro_95" "-elite:SMK-37 Elite_95" "-mke:MKE-P37_95"; do
+for m in ":SMK-37 Pro_94664" "-elite:SMK-37 Elite_94664" "-mke:MKE-P37_94664"; do
     for f in build/khoomei*-smk37${m%%:*}.fwsc; do
         [ -f "$f" ] || continue
         found=1
-        v=9                                     # (Khoomei: FM-1_959 / SMK-37 *_959 in every build)
+        v=0                                     # (Khoomei: FM-1_946640 / SMK-37 *_946640 in every build)
         run "SMK-37 package $f: layout, identity ${m#*:}$v, the loader marker" python3 tests/smk_pkg_test.py "$f" "${m#*:}$v"
     done
 done

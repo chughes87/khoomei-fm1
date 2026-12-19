@@ -6,8 +6,8 @@ overtone series.
 
 <p align="center"><img src="docs/screen.png" width="240" alt="Khoomei's screen in overtone mode: KHOOMEI, F2 DRONE, HARMONIC 8"></p>
 
-> **Status: 1.1.** Played on a real FM-1 throughout its development. Installing firmware is at your own risk; hold
-> **OCT-** while switching on for the USB rescue. Package identity `FM-1_959` (every release).
+> **Status: 1.2.** Played on a real FM-1 throughout its development. Installing firmware is at your own risk; hold
+> **OCT-** while switching on for the USB rescue. Package identity `FM-1_946640` (every release from 1.2).
 
 **Install it** from Chrome or Edge, phone or computer, with the FM-1 plugged in by USB:
 <https://chughes87.github.io/khoomei-fm1/install/>, or from the releases page with any FM-1 installer.
@@ -54,7 +54,7 @@ Exactly as Dinghy: Linux x86-64 (or Docker / WSL), Python 3 with Pillow, the Jie
 
 ```sh
 tests/run_host.sh                       # the sound as build/host/dinghy.wav, the screen as PNGs, no FM-1 needed
-./build.sh                              # -> build/khoomei.fwsc, identity FM-1_959
+./build.sh                              # -> build/khoomei.fwsc, identity FM-1_946640
 sh tests/run_tests.sh                   # the template's tests
 python3 tools/fm1_install.py build/khoomei.fwsc    # over USB; asks before it writes
 ```

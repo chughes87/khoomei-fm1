@@ -2,6 +2,13 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9 – 2026-12-19 (FM-1_959)
+
+**HOLD follows the octave.** In HOLD each key now plays the harmonic nearest its own pitch over the drone, from the
+3rd to the 24th, so OCT+ doubles the harmonic and OCT- halves it (the same key: 3rd, 6th, 12th, 24th). Before, three
+octaves of keys gave the same harmonics. Keys too close to the drone for the whistle (under the 3rd harmonic) go up
+an octave; keys over the 24th come down one. The voice is unchanged.
+
 ## 0.8 – 2026-12-19 (FM-1_958)
 
 **WHISTLE LATCH on ENV.** Press ENV (it lights, the status line shows +LAT): when you let go of a harmonic key the

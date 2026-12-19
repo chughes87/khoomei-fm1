@@ -105,6 +105,25 @@ static uint32_t hold_on, hold_drone = 255;      /* HOLD (the ARP button): the fi
                                                  * after it is a harmonic at its own pitch, whatever the octave */
 static uint32_t note_inc(uint32_t note) { return INC_C9[note % 12u] >> (10u - note / 12u); }
 
+/* HOLD: the harmonic nearest the key's own pitch over the drone, so OCT+ / OCT- move it by octaves: harmonics 3..24
+ * (the whistle's range). Keys under the 3rd harmonic go up by octaves, keys over the 24th down by octaves. */
+static uint32_t hold_harm(int32_t iv)
+{
+    static const uint16_t CENTS[22] = {1902, 2400, 2786, 3102, 3369, 3600, 3804, 3986, 4151, 4302, 4441,
+                                       4569, 4688, 4800, 4905, 5004, 5098, 5186, 5271, 5351, 5428, 5502};
+    uint32_t n, best = 0;
+    int32_t c, d, bd = 0x7FFFFFFF;
+    while (iv < 16) iv += 12;                   /* (16 semitones: halfway between the 2nd and the 3rd) */
+    while (iv > 55) iv -= 12;
+    c = iv * 100;
+    for (n = 0; n < 22u; n++) {
+        d = c - (int32_t)CENTS[n];
+        if (d < 0) d = -d;
+        if (d < bd) { bd = d; best = n; }
+    }
+    return best + 3u;
+}
+
 static void voice_update(void)                  /* the held notes -> drone, harmonic, gate */
 {
     uint32_t i, drone, mel = 255;
@@ -114,8 +133,7 @@ static void voice_update(void)                  /* the held notes -> drone, harm
         for (i = nheld; i-- > 0;) if (held[i] != drone) { mel = held[i]; break; }
         if (mel < 128u) {
             iv = (int32_t)mel - (int32_t)drone;
-            while (iv < 24) iv += 12;           /* below the 4th harmonic: up by octaves */
-            th.harm = th_harm_for(iv - 24);     /* (+24 = 4 x f0 .. +48 = 16 x f0: the key's own pitch) */
+            th.harm = hold_harm(iv);
             wlatched = th.harm;
         } else th.harm = wlatch_on ? wlatched : 0u;
         drone_inc = note_inc(drone);

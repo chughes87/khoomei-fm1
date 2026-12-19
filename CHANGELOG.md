@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.5 – 2026-12-19 (FM-1_959)
+
+**VIBRATO on the LFO page.** LFO opens it: KNOB 1 DEPTH (0 = off, the default, up to +-60 cents), KNOB 2 RATE (1 to 9
+Hz, ~4.5 by default). The drone sways, and the whistle with it. Depth eases in and out over about a second. SELECT:
+off / a gentle one. The LFO light stays lit while it is on. Off, the voice is exactly as before (checked by rendering).
+
 ## 0.9.4 – 2026-12-19 (FM-1_959)
 
 **HOLD lays the harmonics on the keys in a row.** After the drone, each key (black or white) is one harmonic: the

@@ -54,6 +54,7 @@ typedef struct {
     volatile uint32_t growl;                    /* 0..127 */
     volatile uint32_t vowel;                    /* 0..127, 64 = the style's own F1 */
     volatile uint32_t breath, wobble, jitter;
+    volatile uint32_t vdepth, vrate;            /* LFO page: the drone's VIBRATO, depth (0 = off, the default) and rate */
     volatile uint32_t gravel;                   /* GRAVEL 0..127 (0 by default: the voice as it was) */   /* the FX page, 0..127, all 0 by default: then the sound is 0.1's, bit for bit */
     /* the ISR's own */
     uint32_t inc;                               /* f0 now (glides to inc_tgt) */
@@ -67,6 +68,7 @@ typedef struct {
     uint32_t gph, grnd, gcyc, gburst;           /* GRAVEL: the last phase, its random numbers, odd/even cycle, crackle left */
     int32_t ga, gt;                             /* GRAVEL: this cycle's level (smoothed) and its target */
     uint32_t n3; int32_t r_3, w3, w3_now, dw3, a3, a3_now;   /* VOWEL's second formant (0 at the centre: as before) */
+    uint32_t vph; int32_t vd;                   /* VIBRATO: its phase, its depth now (eases in and out, no jump) */
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
     uint32_t n1, n2;                            /* lower harmonic of each formant */
@@ -146,6 +148,16 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
         dev += t->jt2;
         t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 12) * (dev >> 4)) >> 8)) >> 1;
     } else t->amod = 32767;
+    if (t->vdepth || t->vd) {                   /* VIBRATO on f0 (the whole voice follows, as a singer's does): rate
+                                                 * 1 .. 9 Hz, depth up to +-60 cents; 0 = off, the voice as before */
+        int32_t tgt = (int32_t)t->vdepth << 8, x;
+        t->vd += tgt > t->vd ? 16 : tgt < t->vd ? -16 : 0;   /* (to full depth in ~1.5 s: it blooms) */
+        if (t->vd < 0) t->vd = 0;
+        t->vph += (1000u + t->vrate * 8000u / 127u) * 3117u;   /* (mHz x 2^32 / 1378 Hz control rate / 1000) */
+        x = (th_sine(t->vph) * (t->vd >> 8)) >> 7;            /* +-32767 at full depth */
+        t->step += (uint32_t)((((int32_t)(t->step >> 12) * x) >> 15) * 143);   /* (143/4096 = 3.5 %: 60 cents) */
+        if (!t->vdepth && t->vd == 0) t->vph = 0;
+    }
 
     /* F1 and F2: VOWEL walks the mouth U .. O .. (the style's own, 64) .. A .. E .. I, the five vowels and formants of
      * MonkSynth (JonET, MIT). At 64 the voice is exactly as before: the style's F1 and no second formant. */

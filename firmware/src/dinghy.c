@@ -19,6 +19,8 @@
  *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER, KNOB 4 GRAVEL (a rough, rasping
  *              drone; the whistle stays clear); SELECT pressed =
  *              all off / back to the defaults; FX again = back
+ *   LFO        the LFO page: the drone's VIBRATO, KNOB 1 depth (0 = off, the default), KNOB 2 rate (1 .. 9 Hz);
+ *              SELECT pressed = off / a gentle one; LFO again = back
  *   OCT- OCT+  the octave (kept in flash)
  *   PLAY       starts / stops the transport (our own tempo; with a MIDI clock coming in, the master leads)
  *   GLO        the GLOBAL page: KNOB 1 MIDI channel, KNOB 2 SYNC AUTO / INTERNAL, KNOB 3 tempo, KNOB 4 the click,
@@ -188,8 +190,8 @@ static int quiet(void)                          /* nothing sounds, not even a re
 static struct {
     uint8_t oct, ch, ver, sync_int, tempo, click, link, mode;
     uint8_t style, wpos, lock, growl, vowel, breath, wobble, jitter;   /* the voice and the FX page, 0..127 */
-    uint8_t gravel, pad2[3];                    /* GRAVEL (SELECT turned), 0 = the plain voice */
-} set = {0, 0, SET_VER, 0, 120, 0, 0, 1, TH_KHOOMEI, 50, 80, 0, 64, 0, 0, 0, 0, {0, 0, 0}};   /* FX off: the voice as 0.1 had it */
+    uint8_t gravel, vdepth, vrate, pad2;        /* GRAVEL, VIBRATO depth and rate (the LFO page); 0 = the plain voice */
+} set = {0, 0, SET_VER, 0, 120, 0, 0, 1, TH_KHOOMEI, 50, 80, 0, 64, 0, 0, 0, 0, 0, 57, 0};   /* FX off: the voice as 0.1 had it */
 
 static void set_check(void)
 {
@@ -197,6 +199,7 @@ static void set_check(void)
     if (set.ch > 16u) set.ch = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
     set.sync_int &= 1u; set.click &= 1u; set.mode &= 1u;
+    if (!set.vrate) set.vrate = 57;             /* (VIBRATO's rate, ~5 Hz: an older store has 0 there) */
     if (set.link > 1u) set.link = 0;            /* (CONTROL is never where a power-on starts) */
     if (set.style >= TH_NSTYLE) set.style = TH_KHOOMEI;
     set.wpos &= 127u; set.lock &= 127u; set.growl &= 127u; set.vowel &= 127u;
@@ -219,6 +222,7 @@ static void voice_params(void)                  /* the settings -> the ISR's voi
     if (w > 127u) w = 127u;
     th.style = set.style; th.wpos = w * 1023u / 127u; th.lock = set.lock; th.growl = set.growl; th.vowel = set.vowel;
     th.breath = set.breath; th.wobble = set.wobble; th.jitter = set.jitter; th.gravel = set.gravel;
+    th.vdepth = set.vdepth; th.vrate = set.vrate;
     ot_mode = set.mode;
 }
 
@@ -381,6 +385,20 @@ static void draw_fx(void)                       /* the FX page: the realism */
     draw_text_box(0, 194, 240, &FONT_S, "SELECT = OFF / ON   FX = BACK", C_OFF, 1);
 }
 
+static void draw_lfo(void)                      /* the LFO page: the drone's vibrato */
+{
+    char s[40], *p;
+    uint32_t mhz = 1000u + set.vrate * 8000u / 127u;
+    lcd_fill(0, 82, 240, 130, C_BLACK);
+    draw_text_box(0, 82, 240, &FONT_S, "LFO  VIBRATO", C_ACC, 1);
+    p = put(s, "K1 DEPTH  ");
+    if (set.vdepth) put_u(p, set.vdepth); else put(p, "OFF");
+    draw_text_box(0, 112, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K2 RATE  "); p = put_u(p, mhz / 1000u); *p++ = '.'; p = put_u(p, mhz / 100u % 10u); put(p, " HZ");
+    draw_text_box(0, 136, 240, &FONT_S, s, C_TXT, 1);
+    draw_text_box(0, 190, 240, &FONT_S, "SELECT = OFF / ON  LFO = BACK", C_OFF, 1);
+}
+
 static void draw_global(void)                   /* the GLOBAL page, all of it */
 {
     char s[40], *p;
@@ -490,6 +508,7 @@ static void app_main(void)
         if (b & (1u << BTN_PLAY)) clock_toggle();
         if (b & (1u << BTN_GLO)) page = page == 1u ? 0u : 1u;
         if (b & (1u << BTN_FX)) page = page == 2u ? 0u : 2u;
+        if (b & (1u << BTN_LFO)) page = page == 3u ? 0u : 3u;
         if (b & (1u << BTN_ENV)) {              /* WHISTLE LATCH on / off (off: back to the WHISTLE knob) */
             wlatch_on ^= 1u; if (!wlatch_on) wlatched = 0; voice_update(); status_drawn = midi_drawn = ~0u;
         }
@@ -513,6 +532,13 @@ static void app_main(void)
             if (b & (1u << BTN_SEL)) { link_set(link_mode + 1u); set.link = link_mode; chg = 1; }
             if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }
             if (link_mode == 2u) { all_off(); continue; }
+        } else if (page == 3u) {                /* LFO: the drone's vibrato */
+            int32_t c;
+            uint32_t chg = 0;
+            if ((e = link_enc_take(ENC_KNOB1)) != 0) { c = (int32_t)set.vdepth + e * 4; set.vdepth = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.vrate + e * 2; set.vrate = (uint8_t)(c < 1 ? 1 : c > 127 ? 127 : c); chg = 1; }
+            if (b & (1u << BTN_SEL)) { set.vdepth = set.vdepth ? 0 : 40; chg = 1; }   /* SELECT: off / a gentle vibrato */
+            if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }
         } else if (page == 2u) {                /* FX: the realism */
             int32_t c;
             uint32_t chg = 0;
@@ -558,6 +584,7 @@ static void app_main(void)
         fm1_led_key(BTN_OCT_UP, oct > 0);
         fm1_led_key(BTN_GLO, page == 1u);
         fm1_led_key(BTN_FX, page == 2u);
+        fm1_led_key(BTN_LFO, page == 3u || set.vdepth);
         fm1_led_key(BTN_ARP, hold_on);
         fm1_led_key(BTN_ENV, wlatch_on);
         {
@@ -578,6 +605,7 @@ static void app_main(void)
             page_drawn = page;
             if (page == 1u) draw_global();
             else if (page == 2u) draw_fx();
+            else if (page == 3u) draw_lfo();
             else { lcd_fill(0, 82, 240, 130, C_BLACK); lit_drawn = note_drawn = midi_drawn = ~0u; }
         }
         if (page == 0u) {                       /* redraw only what changed */

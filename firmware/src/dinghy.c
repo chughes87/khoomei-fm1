@@ -181,7 +181,7 @@ static void voice_params(void)                  /* the settings -> the ISR's voi
 }
 
 /* ---- the screen: the name, the last note big, the keyboard with what sounds, the octave; or the GLOBAL page */
-#define C_ACC RGB(255, 165, 0)                  /* amber */
+#define C_ACC RGB(232, 176, 48)                 /* gold */
 #define C_KEY RGB(210, 210, 210)
 #define C_OFF RGB(90, 90, 90)
 #define C_TXT RGB(200, 200, 200)
@@ -198,11 +198,63 @@ static char *put_u(char *p, uint32_t v)
     *p = 0;
     return p;
 }
+/* ---- the look: the steppe under a night sky, the Sayan mountains, gold, and the khee (the meander of Tuvan and
+ * Mongolian ornament) as borders */
+#define C_GOLD RGB(232, 176, 48)
+#define C_KHEE_BG RGB(140, 24, 28)                  /* red, as on a Tuvan robe's border */
+#define C_SKY_TOP RGB(10, 16, 48)
+#define C_SKY_LOW RGB(34, 62, 128)
+#define C_RANGE_FAR RGB(52, 66, 104)
+#define C_RANGE_NEAR RGB(22, 30, 52)
+
+static int32_t ridge(int32_t x, const int16_t *pk, uint32_t n)   /* the highest of the peaks (x, top, slope x4) at x */
+{
+    uint32_t i;
+    int32_t y = 64;
+    for (i = 0; i < n; i++) {
+        int32_t d = x - pk[3u * i], t = pk[3u * i + 1u] + ((d < 0 ? -d : d) * pk[3u * i + 2u] >> 2);
+        if (t < y) y = t;
+    }
+    return y;
+}
+
+static void draw_khee(uint32_t y)               /* a strip of meander, 8 px, gold on red */
+{
+    static const uint8_t TILE[8] = {0xFF, 0x80, 0xBE, 0xA2, 0xAA, 0x8A, 0xFA, 0x02};   /* one hook, 8 x 8 */
+    int32_t x, r;
+    cv_begin(240, 8, C_KHEE_BG);
+    for (r = 0; r < 8; r++)
+        for (x = 0; x < 240; x++)
+            if (TILE[r] >> (7 - (x & 7)) & 1u) cv_pset(x, r, C_GOLD);
+    cv_blit(0, y);
+}
+
 static void draw_head(void)
 {
+    static const int16_t FAR[] = {20, 30, 3, 70, 22, 2, 128, 28, 3, 176, 18, 2, 228, 26, 3};
+    static const int16_t NEAR[] = {0, 44, 2, 52, 36, 3, 104, 46, 2, 150, 40, 3, 205, 34, 2};
+    static const char SUB[] = "TUVAN THROAT SINGING  v" APP_VER;
+    int32_t x, y, h;
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    draw_text_box(0, 18, 240, &FONT_L, APP_NAME, C_ACC, 1);
-    draw_text_box(0, 52, 240, &FONT_S, "Tuvan throat singing  v" APP_VER, C_OFF, 1);
+    cv_begin(240, 64, C_SKY_TOP);
+    for (y = 0; y < 64; y++) {                  /* the sky, darker up high */
+        uint32_t a = (uint32_t)y * 31u / 63u, r = (10u * (31u - a) + 34u * a) / 31u, g = (16u * (31u - a) + 62u * a) / 31u,
+                 b = (48u * (31u - a) + 128u * a) / 31u;
+        cv_rect(0, y, 240, 1, RGB(r, g, b));
+    }
+    for (x = 0; x < 240; x++) {                 /* two ranges, the far one paler */
+        h = ridge(x, FAR, 5);
+        cv_rect(x, h, 1, 64 - h, C_RANGE_FAR);
+        h = ridge(x, NEAR, 5);
+        cv_rect(x, h, 1, 64 - h, C_RANGE_NEAR);
+    }
+    cv_pset(30, 8, C_WHITE); cv_pset(61, 14, C_GOLD); cv_pset(200, 6, C_WHITE); cv_pset(222, 17, C_WHITE);
+    cv_pset(150, 4, C_GOLD); cv_pset(12, 22, C_WHITE);   /* a few stars */
+    cv_text((240 - text_w(&FONT_L, APP_NAME)) / 2, 4, &FONT_L, APP_NAME, C_GOLD);
+    cv_text((240 - text_w(&FONT_S, SUB)) / 2, 42, &FONT_S, SUB, RGB(200, 210, 235));
+    cv_blit(0, 0);
+    draw_khee(64);
+    draw_khee(232);
 }
 
 static void draw_note(void)                     /* the style, big */
@@ -225,20 +277,23 @@ static void draw_voice(void)                    /* the drone and where the whist
     draw_text_box(0, 120, 240, &FONT_S, s, C_TXT, 1);
 }
 
-static void draw_keys(uint32_t lit)             /* bit k: key k sounds */
+static void draw_ladder(void)                   /* the overtone ladder: harmonics 1..16 of the drone, the whistle in gold */
 {
-    uint32_t k, w = 0;
+    int32_t h, rw = th.r_ws, r1 = th.r_1, on = th.amp > 200;   /* (the ISR's values: 32-bit reads) */
     cv_begin(240, 56, C_BLACK);
-    for (k = 0; k < 27u; k++)                   /* 16 white keys of 14 px from x = 8 */
-        if (!black(KEY0 + k)) {
-            cv_rect(8 + (int32_t)w * 14, 0, 13, 56, lit >> k & 1u ? C_ACC : C_KEY);
-            w++;
-        }
-    for (k = 0, w = 0; k < 27u; k++)            /* the black ones on the line between two white */
-        if (black(KEY0 + k))
-            cv_rect(8 + (int32_t)w * 14 - 5, 0, 9, 34, lit >> k & 1u ? C_ACC : C_BLACK);
-        else
-            w++;
+    for (h = 1; h <= 16; h++) {
+        int32_t x = 9 + (h - 1) * 14, d, wv, fv, bar;
+        uint16_t c;
+        d = h * 256 - rw; d = d < 0 ? -d : d;
+        wv = d < 256 ? 256 - d : 0;             /* the whistle's share of this harmonic, /256 */
+        d = h * 256 - r1; d = d < 0 ? -d : d;
+        fv = d < 384 ? 384 - d : 0;             /* the vowel's, /384 */
+        bar = 4 + (h <= 2 ? 14 : 0) + fv * 20 / 384 + wv * 48 / 256;
+        if (bar > 54) bar = 54;
+        if (!on) bar = 3;
+        c = wv > 64 && on ? C_GOLD : fv > 96 && on ? RGB(110, 150, 220) : RGB(60, 70, 96);
+        cv_rect(x, 56 - bar, 11, bar, c);
+    }
     cv_blit(0, 140);
 }
 
@@ -458,7 +513,11 @@ static void app_main(void)
             else { lcd_fill(0, 82, 240, 130, C_BLACK); lit_drawn = note_drawn = midi_drawn = ~0u; }
         }
         if (page == 0u) {                       /* redraw only what changed */
-            if (lit != lit_drawn) { lit_drawn = lit; draw_keys(lit); }
+            {                                   /* the ladder, when the whistle or the vowel moved (25 a second at most) */
+                static uint32_t lad_t;
+                uint32_t k2 = ((uint32_t)th.r_ws >> 4) | ((uint32_t)th.r_1 >> 5) << 12 | (uint32_t)(th.amp > 200) << 24;
+                if ((k2 != lit_drawn && fm1_ms - lad_t >= 40u) || lit_drawn == ~0u) { lit_drawn = k2; lad_t = fm1_ms; draw_ladder(); }
+            }
             if (last_note != note_drawn) { note_drawn = last_note; draw_note(); }
             if ((st = last_note | (nheld ? last_harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24) != midi_drawn) {
                 midi_drawn = st; draw_voice();

@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.3 – 2026-12-19 (FM-1_953)
+
+**A Tuvan look.** A night sky over the Sayan mountains behind the name, gold, and the khee meander (the border
+ornament of Tuvan and Mongolian dress) above and below. The keyboard picture gives way to an overtone ladder:
+harmonics 1 to 16 of the drone, the vowel in blue, the whistle in gold, moving as you play.
+
 ## 0.2 – 2026-12-19 (FM-1_952)
 
 **Realism on FX.** Breath noise (band-passed, pulsing with the glottis), a slow wobble of the drone's pitch and level,

@@ -15,6 +15,7 @@ overtone series.
 | --- | --- |
 | **Keys** | OVERTONE mode (the default): the lowest key held is the drone and any key above it plays one of its harmonics: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th, up to the 16th. DRONE mode: the last key held is the drone (mono, it glides) and KNOB 2 moves the whistle |
 | **SELECT** (press) | OVERTONE / DRONE mode |
+| **SELECT** (turn) | SUB: a true sub-octave under the drone, as in kargyraa (a reedy voice an octave down, and every other pulse of the drone weaker); 0 = off |
 | **ENV** | WHISTLE LATCH: when you let go of a harmonic key the whistle stays on that harmonic (instead of returning to the KNOB 2 position) until the next key. ENV again turns it off |
 | **ARP** | HOLD: the next note latches as the drone and keeps sounding. After it the keys are the harmonics in a row, one key (black or white) one harmonic: at OCT-2 the leftmost key is the 3rd harmonic (the lowest the whistle can sing), the next key the 4th, and so on up, to the 32nd (or as high as keeps the whistle under 8 kHz). OCT+ moves 12 harmonics up. ARP again turns it off |
 | **PRESETS** | STYLE: KHOOMEI, SYGYT, KARGYRAA |
@@ -23,7 +24,7 @@ overtone series.
 | **KNOB 3** | LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one (as singers do) |
 | **KNOB 4** | GROWL: kargyraa's sub-octave |
 | **ALGORITHM** | VOWEL. The middle (64) is THROAT, the style's own sound. Turn either way and the drone becomes MonkSynth's FOF voice (the one MONK-1 sings with: three formants and breath in a grain at every pitch period): down through O to U, up through A and E to I. The whistle, growl and gravel stay on top. The screen names the vowel as you turn |
-| **LFO** | The VIBRATO page: KNOB 1 DEPTH (0 = off, the default; up to +-60 cents), KNOB 2 RATE (1 to 9 Hz). The drone sways and the whistle with it, as a singer's does; turning the depth up blooms in over about a second. SELECT there: off / a gentle vibrato. The LFO light stays on while vibrato is on. LFO again returns |
+| **LFO** | The LFO page: KNOB 1 VIBRATO depth (0 = off; up to +-60 cents), KNOB 2 its rate (1 to 9 Hz), KNOB 3 VOWEL DRIFT (the vowel sways by itself, up to 40 steps either way; 0 = off), KNOB 4 the drift's speed (one sway every 20 to 2 s). SELECT there: all off / a gentle vibrato and drift. The LFO light stays on while either is on. LFO again returns |
 | **FX** | The FX page: KNOB 1 BREATH (breath noise pulsing with the voice), KNOB 2 REVERB (a wide, open hall, about 2.5 s), KNOB 3 GRAVEL (a rough, rasping drone; the whistle stays clear). All off by default (the pure voice); press SELECT there for a little breath and reverb / all off again. FX again returns |
 | **OCT- OCT+**, **GLO**, **PLAY** | octave, the GLOBAL page (MIDI channel, tempo, sync, VIBE LINK), transport, as in Dinghy |
 

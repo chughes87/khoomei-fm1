@@ -59,7 +59,8 @@ typedef struct {
     volatile uint32_t vowel;                    /* 0..127, 64 = the style's own F1 */
     volatile uint32_t breath, wobble, jitter;
     volatile uint32_t vdepth, vrate;            /* LFO page: the drone's VIBRATO, depth (0 = off, the default) and rate */
-    volatile uint32_t gravel;                   /* GRAVEL 0..127 (0 by default: the voice as it was) */   /* the FX page, 0..127, all 0 by default: then the sound is 0.1's, bit for bit */
+    volatile uint32_t gravel;
+    volatile uint32_t sub;                      /* SUB 0..127: a true sub-octave voice at f0/2 (kargyraa's false folds); 0 = off */                   /* GRAVEL 0..127 (0 by default: the voice as it was) */   /* the FX page, 0..127, all 0 by default: then the sound is 0.1's, bit for bit */
     /* the ISR's own */
     uint32_t inc;                               /* f0 now (glides to inc_tgt) */
     uint32_t ph_sub;                            /* phase at f0/2 */
@@ -247,6 +248,7 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
     uint32_t i, ph_sub = t->ph_sub;
     int32_t amp = t->amp, g = t->gate;
     int32_t growl = (int32_t)t->growl * 258;    /* 0..32766 */
+    int32_t sub = (int32_t)t->sub;
     int32_t breath = (int32_t)t->breath * 200, amod = t->amod, wob_on = t->wobble != 0u, gv = (int32_t)t->gravel;
     uint32_t bi = st->b_idx, i1 = st->f1_idx, i2 = st->w_idx;
     int32_t a0 = st->a0, a1 = st->a1, a2 = st->a2;
@@ -268,6 +270,13 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
         c2 = th_sine(ph * (t->n1 + 1u) + pm * i1);
         s += ((c1 + (((c2 - c1) * t->w1_now) >> 15)) * a1) >> 15;
         if (t->fmix || t->fmix_now) s = th_fof(t, s, ph);   /* VOWEL away from the middle: MonkSynth's FOF voice */
+        if (sub) {                              /* SUB: kargyraa's ventricular folds close every other cycle: a voice at
+                                                 * f0/2 (a little FM: reedy, not a pure sine) and every other glottal
+                                                 * pulse of the drone weaker (period doubling), both by SUB */
+            int32_t m2 = th_sine(ph_sub);
+            s = (s * (32767 - ((m2 > 0 ? m2 : 0) * sub >> 8))) >> 15;          /* (up to -50 % on alternate cycles) */
+            s += (th_sine(ph_sub + (uint32_t)m2 * TH_IDX(120)) * (sub * 95)) >> 15;   /* (up to ~12000) */
+        }
         if (gv) {                               /* GRAVEL, on the drone only (body + vowel; the whistle stays clear): each
                                                  * glottal cycle its own random level, every other one weaker (period
                                                  * doubling: the rough f0/2 of a rasping voice), a crackle at each closure */

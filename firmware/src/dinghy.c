@@ -7,6 +7,7 @@
  *              OVERTONE mode: the lowest key held is the drone; any key above it plays a harmonic of that drone
  *              (a scale over the drone walks harmonics 4..16: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th)
  *   SEL        DRONE / OVERTONE mode
+ *   SELECT     turned: SUB, a true sub-octave under the drone (kargyraa's); 0 = off
  *   ENV        WHISTLE LATCH: a released harmonic key leaves the whistle where it was, until the next one
  *   ARP        HOLD: the next note latches as the drone; after it the keys are the harmonics in a row, one key one
  *              harmonic: OCT-2's leftmost key the 3rd (the whistle's lowest), each key up the next; ARP again = off
@@ -20,8 +21,8 @@
  *   FX         the FX page: KNOB 1 BREATH, KNOB 2 REVERB (a wide hall, reverb.h), KNOB 3 GRAVEL (a rough, rasping
  *              drone; the whistle stays clear); all 0 by default; SELECT pressed = all off / a little breath and
  *              reverb; FX again = back
- *   LFO        the LFO page: the drone's VIBRATO, KNOB 1 depth (0 = off, the default), KNOB 2 rate (1 .. 9 Hz);
- *              SELECT pressed = off / a gentle one; LFO again = back
+ *   LFO        the LFO page: KNOB 1 VIBRATO depth (0 = off, the default), KNOB 2 its rate (1 .. 9 Hz), KNOB 3
+ *              VOWEL DRIFT (0 = off), KNOB 4 its speed; SELECT pressed = off / gentle ones; LFO again = back
  *   OCT- OCT+  the octave (kept in flash)
  *   PLAY       starts / stops the transport (our own tempo; with a MIDI clock coming in, the master leads)
  *   GLO        the GLOBAL page: KNOB 1 MIDI channel, KNOB 2 SYNC AUTO / INTERNAL, KNOB 3 tempo, KNOB 4 the click,
@@ -117,6 +118,7 @@ static const uint32_t INC_C9[12] = {            /* MIDI 120..131 (C9..B9); lower
 static uint32_t last_note = 255, last_harm;
 static uint8_t held[16];                        /* the notes held, in the order they came */
 static uint32_t nheld, ot_mode;                 /* ot_mode: 0 DRONE, 1 OVERTONE */
+static uint32_t sub_t = 0x80000000u;             /* when SUB was last turned (the voice line shows it 1.5 s) */
 static uint32_t vowel_t = 0x80000000u;           /* when VOWEL was last turned (the voice line shows it 1.5 s) */
 static uint32_t wlatch_on, wlatched;             /* WHISTLE LATCH (the ENV button): a released harmonic stays */
 static uint32_t hold_fresh, hold_on, hold_drone = 255;      /* HOLD (the ARP button): the first note latches as the drone, every note
@@ -203,13 +205,15 @@ static int quiet(void)                          /* nothing sounds, not even a re
 #include "kit_backup.h"                         /* the backup page: settings, blobs, slots to a file and back */
 
 /* ---- what survives a power-off (add yours, up to SECTOR_MAX bytes) */
-#define SET_VER 5u                              /* (Khoomei's own store: STORE_MAGIC "KHOM") */
+#define SET_VER 6u                              /* (Khoomei's own store: STORE_MAGIC "KHOM") */
 static struct {
     uint8_t oct, ch, ver, sync_int, tempo, click, link, mode;
     uint8_t style, wpos, lock, growl, vowel, breath, wobble, jitter;   /* the voice and the FX page, 0..127 */
     uint8_t gravel, vdepth, vrate, reverb;      /* GRAVEL, VIBRATO depth and rate (the LFO page), REVERB; 0 = the plain voice
                                                  * (wobble and jitter: 0.9.7 dropped them, their bytes stay unused) */
-} set = {0, 0, SET_VER, 0, 120, 0, 0, 1, TH_KHOOMEI, 50, 80, 0, 64, 0, 0, 0, 0, 0, 57, 0};   /* FX off: the voice as 0.1 had it */
+    uint8_t drift, drate, sub, pad3;            /* VOWEL DRIFT depth and rate (the LFO page), SUB (SELECT turned) */
+} set, SET_DEFAULT = {0, 0, SET_VER, 0, 120, 0, 0, 1, TH_KHOOMEI, 50, 80, 0, 64, 0, 0, 0, 0, 0, 57, 0, 0, 40, 0, 0};
+                                                /* (everything off: the voice as 0.1 had it; OVERTONE mode) */
 
 static void set_check(void)
 {
@@ -217,7 +221,8 @@ static void set_check(void)
     if (set.ch > 16u) set.ch = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
     set.sync_int &= 1u; set.click &= 1u; set.mode &= 1u;
-    if (!set.vrate) set.vrate = 57;             /* (VIBRATO's rate, ~5 Hz: an older store has 0 there) */
+    if (!set.vrate) set.vrate = 57;             /* (VIBRATO's rate, ~5 Hz) */
+    set.drift &= 127u; set.drate &= 127u; set.sub &= 127u;
     if (set.link > 1u) set.link = 0;            /* (CONTROL is never where a power-on starts) */
     if (set.style >= TH_NSTYLE) set.style = TH_KHOOMEI;
     set.wpos &= 127u; set.lock &= 127u; set.growl &= 127u; set.vowel &= 127u;
@@ -225,23 +230,32 @@ static void set_check(void)
 }
 static void set_load(void)
 {
-    if (settings_load(&set, sizeof set) || set.ver != SET_VER) {
-        set.oct = 0; set.ch = 0; set.ver = SET_VER; set.sync_int = 0; set.tempo = 120; set.click = 0; set.link = 0;
-        set.mode = 1; set.style = TH_KHOOMEI;   /* OVERTONE: a low key holds the drone, keys above it play harmonics */
-        set.wpos = 50; set.lock = TH_STYLE[0].lock; set.growl = 0; set.vowel = 64;
-        set.breath = 0; set.wobble = 0; set.jitter = 0; set.gravel = 0;
-    }
+    if (settings_load(&set, sizeof set) || set.ver != SET_VER) set = SET_DEFAULT;
     set_check();
 }
+/* VOWEL DRIFT (the LFO page): the vowel sways by itself, slowly (one sway every 20 .. 2 s), up to +-40 steps; 0 = off */
+static uint32_t vowel_now(void)
+{
+    static uint32_t ph, t_last;
+    int32_t v = set.vowel;
+    uint32_t dt = fm1_ms - t_last;
+    t_last = fm1_ms;
+    if (!set.drift) return set.vowel;
+    if (dt > 100u) dt = 100u;
+    ph += dt * (214748u + set.drate * 16910u);  /* (0.05 .. 0.5 Hz: 2^32 / 1000 per Hz per ms = 4294967) */
+    v += (th_sine(ph) * (int32_t)set.drift * 40) / (32767 * 127);
+    return (uint32_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+}
+
 static void voice_params(void)                  /* the settings -> the ISR's voice (one 32-bit store each) */
 {
     uint32_t w = cc74 < 128u ? cc74 : set.wpos;
     w += midi_mod;                              /* the mod wheel pushes the whistle up */
     if (w > 127u) w = 127u;
-    th.style = set.style; th.wpos = w * 1023u / 127u; th.lock = set.lock; th.growl = set.growl; th.vowel = set.vowel;
+    th.style = set.style; th.wpos = w * 1023u / 127u; th.lock = set.lock; th.growl = set.growl; th.vowel = vowel_now();
     th.breath = set.breath; th.wobble = 0; th.jitter = 0;   /* (dropped in 0.9.7) */
     rv.amount = set.reverb; th.gravel = set.gravel;
-    th.vdepth = set.vdepth; th.vrate = set.vrate;
+    th.vdepth = set.vdepth; th.vrate = set.vrate; th.sub = set.sub;
     ot_mode = set.mode;
 }
 
@@ -337,6 +351,7 @@ static void draw_voice(void)                    /* the drone and where the whist
         if (last_note >= 12u) *p++ = (char)('0' + last_note / 12u - 1u), *p = 0;
         p = put(p, " DRONE   ");
     }
+    if (fm1_ms - sub_t < 1500u) { p = put(s, "SUB "); put_u(p, set.sub); draw_text_box(0, 120, 240, &FONT_S, s, C_ACC, 1); return; }
     if (fm1_ms - vowel_t < 1500u) {
         uint32_t v = set.vowel;
         p = put(s, "VOWEL ");
@@ -406,13 +421,19 @@ static void draw_lfo(void)                      /* the LFO page: the drone's vib
     char s[40], *p;
     uint32_t mhz = 1000u + set.vrate * 8000u / 127u;
     lcd_fill(0, 82, 240, 130, C_BLACK);
-    draw_text_box(0, 82, 240, &FONT_S, "LFO  VIBRATO", C_ACC, 1);
-    p = put(s, "K1 DEPTH  ");
+    draw_text_box(0, 82, 240, &FONT_S, "LFO", C_ACC, 1);
+    p = put(s, "K1 VIBRATO  ");
     if (set.vdepth) put_u(p, set.vdepth); else put(p, "OFF");
-    draw_text_box(0, 112, 240, &FONT_S, s, C_TXT, 1);
-    p = put(s, "K2 RATE  "); p = put_u(p, mhz / 1000u); *p++ = '.'; p = put_u(p, mhz / 100u % 10u); put(p, " HZ");
-    draw_text_box(0, 136, 240, &FONT_S, s, C_TXT, 1);
-    draw_text_box(0, 190, 240, &FONT_S, "SELECT = OFF / ON  LFO = BACK", C_OFF, 1);
+    draw_text_box(0, 106, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K2 VIB RATE  "); p = put_u(p, mhz / 1000u); *p++ = '.'; p = put_u(p, mhz / 100u % 10u); put(p, " HZ");
+    draw_text_box(0, 128, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K3 VOWEL DRIFT  ");
+    if (set.drift) put_u(p, set.drift); else put(p, "OFF");
+    draw_text_box(0, 150, 240, &FONT_S, s, C_TXT, 1);
+    mhz = 50u + set.drate * 450u / 127u;        /* (as vowel_now) */
+    p = put(s, "K4 DRIFT RATE  "); p = put_u(p, 1000u / mhz); put(p, " S");
+    draw_text_box(0, 172, 240, &FONT_S, s, C_TXT, 1);
+    draw_text_box(0, 194, 240, &FONT_S, "SELECT = OFF / ON  LFO = BACK", C_OFF, 1);
 }
 
 static void draw_global(void)                   /* the GLOBAL page, all of it */
@@ -553,7 +574,12 @@ static void app_main(void)
             uint32_t chg = 0;
             if ((e = link_enc_take(ENC_KNOB1)) != 0) { c = (int32_t)set.vdepth + e * 4; set.vdepth = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.vrate + e * 2; set.vrate = (uint8_t)(c < 1 ? 1 : c > 127 ? 127 : c); chg = 1; }
-            if (b & (1u << BTN_SEL)) { set.vdepth = set.vdepth ? 0 : 40; chg = 1; }   /* SELECT: off / a gentle vibrato */
+            if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.drift + e * 4; set.drift = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_KNOB4)) != 0) { c = (int32_t)set.drate + e * 2; set.drate = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if (b & (1u << BTN_SEL)) {          /* SELECT: all off / a gentle vibrato and drift */
+                if (set.vdepth || set.drift) set.vdepth = set.drift = 0; else { set.vdepth = 40; set.drift = 60; }
+                chg = 1;
+            }
             if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }
         } else if (page == 2u) {                /* FX: the realism */
             int32_t c;
@@ -573,7 +599,9 @@ static void app_main(void)
             if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.wpos + e; set.wpos = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); cc74 = 255; chg = 1; }
             if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.lock + e * 4; set.lock = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if ((e = link_enc_take(ENC_KNOB4)) != 0) { c = (int32_t)set.growl + e * 4; set.growl = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
-            (void)link_enc_take(ENC_SELECT);           /* (SELECT turned: nothing here) */
+            if ((e = link_enc_take(ENC_SELECT)) != 0) {   /* SUB: the true sub-octave (kargyraa's), on the voice line a moment */
+                c = (int32_t)set.sub + e * 4; set.sub = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); sub_t = fm1_ms; chg = 1;
+            }
             if ((e = link_enc_take(ENC_KNOB1)) != 0) {    /* STYLE (as PRESETS): the next one; its own lock and growl */
                 set.style = (uint8_t)(((int32_t)set.style + (e > 0 ? 1 : TH_NSTYLE - 1)) % TH_NSTYLE);
                 set.lock = TH_STYLE[set.style].lock; set.growl = TH_STYLE[set.style].growl;
@@ -599,7 +627,7 @@ static void app_main(void)
         fm1_led_key(BTN_OCT_UP, oct > 0);
         fm1_led_key(BTN_GLO, page == 1u);
         fm1_led_key(BTN_FX, page == 2u);
-        fm1_led_key(BTN_LFO, page == 3u || set.vdepth);
+        fm1_led_key(BTN_LFO, page == 3u || set.vdepth || set.drift);
         fm1_led_key(BTN_ARP, hold_on);
         fm1_led_key(BTN_ENV, wlatch_on);
         {
@@ -630,8 +658,9 @@ static void app_main(void)
                 if ((k2 != lit_drawn && fm1_ms - lad_t >= 40u) || lit_drawn == ~0u) { lit_drawn = k2; lad_t = fm1_ms; draw_ladder(); }
             }
             if (last_note != note_drawn) { note_drawn = last_note; draw_note(); }
-            if ((st = last_note | (nheld || hold_drone < 128u ? th.harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24 | hold_on << 25 |
-                      (hold_drone < 128u) << 26 | (uint32_t)(fm1_ms - vowel_t < 1500u) << 27 | (uint32_t)set.vowel << 28) != midi_drawn) {
+            if ((st = (last_note | (nheld || hold_drone < 128u ? th.harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24 | hold_on << 25 |
+                      (hold_drone < 128u) << 26 | (uint32_t)(fm1_ms - vowel_t < 1500u || fm1_ms - sub_t < 1500u) << 27 | (uint32_t)set.vowel << 28)
+                      ^ (uint32_t)set.sub * 2654435761u) != midi_drawn) {
                 midi_drawn = st; draw_voice();
             }
         }

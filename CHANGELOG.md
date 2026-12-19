@@ -2,6 +2,13 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.8 – 2026-12-19 (FM-1_959)
+
+**VOWEL DRIFT on the LFO page** (KNOB 3, KNOB 4 its speed): the vowel sways by itself, slowly, up to 40 steps either
+way, through the FOF vowels and back. **SUB on the SELECT knob** (turned): a true sub-octave under the drone, as
+kargyraa's ventricular folds make it: a reedy voice at f0/2 and every other glottal pulse weaker. Both 0 by default:
+the voice is exactly as before. Saved settings start fresh once (SET_VER 6).
+
 ## 0.9.7 – 2026-12-19 (FM-1_959)
 
 **REVERB on the FX page, and a shorter FX page.** FX is now KNOB 1 BREATH, KNOB 2 REVERB (a wide, open hall of about

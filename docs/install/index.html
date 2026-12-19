@@ -144,6 +144,8 @@ $("go").addEventListener("click", async () => {
     say(((e && ERR[e.code]) || `Error: ${e && e.message}`) + (e && e.detail ? `: ${e.detail}` : ""), "bad");
     log(String((e && e.stack) || e));
   }
+  // done or not: let go of every MIDI port, so the Firmware Hub (or anything else) can reach the FM-1 next
+  for (const p of [...midi.inputs.values(), ...midi.outputs.values()]) { try { p.onmidimessage = null; await p.close(); } catch (_) {} }
   writing = false; $("go").disabled = !image; $("file").disabled = false;
 });
 </script>

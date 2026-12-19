@@ -141,7 +141,8 @@ $("go").addEventListener("click", async () => {
       await up.install(image, product, step);
     }
   } catch (e) {
-    say(((e && ERR[e.code]) || `Error: ${e && e.message}`) + (e && e.detail ? `: ${e.detail}` : ""), "bad");
+    say(((e && ERR[e.code]) || `Error: ${e && e.message}`) + (e && e.detail ? `: ${e.detail}` : "") +
+        (e && e.code === "notfound" ? ` (MIDI ports this phone sees: ${[...midi.inputs.values()].map((p) => p.name).join(", ") || "none"})` : ""), "bad");
     log(String((e && e.stack) || e));
   }
   // done or not: let go of every MIDI port, so the Firmware Hub (or anything else) can reach the FM-1 next

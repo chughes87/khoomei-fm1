@@ -125,7 +125,8 @@ export class Updater {
     const outs = [...this.access.outputs.values()];
     for (const input of this.access.inputs.values()) {
       if (input.state === "disconnected") continue;
-      if (!/fm-1|felucca|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;   // never probe other gear
+      // (Khoomei: every port is asked. Another firmware's update loader may name itself anything, and on a phone the
+      //  FM-1 is the only MIDI gear there is; the question is a SysEx that other gear ignores)
       const output = outs.find((o) => o.name === input.name && o.state !== "disconnected");
       if (!output) continue;
       try { await input.open(); await output.open(); } catch (_) { continue; }

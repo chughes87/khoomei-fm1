@@ -2,6 +2,11 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.9 – 2026-12-19 (FM-1_959)
+
+**Clearer drift on the LFO page.** K3 DRIFT shows how far the vowel sways, in ALGORITHM's steps either way, to a
+tenth ("+-18.9 STEPS"); K4 SWAY shows the seconds for one sway, to a tenth ("4.1 S"). The sound is unchanged.
+
 ## 0.9.8 – 2026-12-19 (FM-1_959)
 
 **VOWEL DRIFT on the LFO page** (KNOB 3, KNOB 4 its speed): the vowel sways by itself, slowly, up to 40 steps either

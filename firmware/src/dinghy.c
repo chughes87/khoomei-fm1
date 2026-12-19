@@ -427,11 +427,18 @@ static void draw_lfo(void)                      /* the LFO page: the drone's vib
     draw_text_box(0, 106, 240, &FONT_S, s, C_TXT, 1);
     p = put(s, "K2 VIB RATE  "); p = put_u(p, mhz / 1000u); *p++ = '.'; p = put_u(p, mhz / 100u % 10u); put(p, " HZ");
     draw_text_box(0, 128, 240, &FONT_S, s, C_TXT, 1);
-    p = put(s, "K3 VOWEL DRIFT  ");
-    if (set.drift) put_u(p, set.drift); else put(p, "OFF");
+    p = put(s, "K3 DRIFT  ");                  /* (how far the vowel sways, in ALGORITHM's steps, either way) */
+    if (set.drift) {
+        uint32_t t10 = (set.drift * 400u + 63u) / 127u;   /* tenths of a step */
+        p = put(p, "+-"); p = put_u(p, t10 / 10u); *p++ = '.'; p = put_u(p, t10 % 10u); put(p, " STEPS");
+    } else put(p, "OFF");
     draw_text_box(0, 150, 240, &FONT_S, s, C_TXT, 1);
     mhz = 50u + set.drate * 450u / 127u;        /* (as vowel_now) */
-    p = put(s, "K4 DRIFT RATE  "); p = put_u(p, 1000u / mhz); put(p, " S");
+    p = put(s, "K4 SWAY  ");                   /* (seconds for one sway, there and back) */
+    {
+        uint32_t t10 = (10000u + mhz / 2u) / mhz;
+        p = put_u(p, t10 / 10u); *p++ = '.'; p = put_u(p, t10 % 10u); put(p, " S");
+    }
     draw_text_box(0, 172, 240, &FONT_S, s, C_TXT, 1);
     draw_text_box(0, 194, 240, &FONT_S, "SELECT = OFF / ON  LFO = BACK", C_OFF, 1);
 }

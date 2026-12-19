@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.8 – 2026-12-19 (FM-1_958)
+
+**WHISTLE LATCH on ENV.** Press ENV (it lights, the status line shows +LAT): when you let go of a harmonic key the
+whistle stays on that harmonic instead of sliding back to the KNOB 2 position. The next key moves it. Works in
+OVERTONE, DRONE and HOLD. ENV again: off, and the whistle returns to KNOB 2. The voice is unchanged.
+
 ## 0.7 – 2026-12-19 (FM-1_957)
 
 **GRAVEL on the SELECT knob.** Turn SELECT for a rough, rasping drone: each glottal cycle at its own random level,

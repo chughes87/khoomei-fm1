@@ -16,6 +16,7 @@ overtone series.
 | **Keys** | OVERTONE mode (the default): the lowest key held is the drone and any key above it plays one of its harmonics: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th, up to the 16th. DRONE mode: the last key held is the drone (mono, it glides) and KNOB 2 moves the whistle |
 | **SELECT** (press) | OVERTONE / DRONE mode |
 | **SELECT** (turn) | GRAVEL: a rough, rasping drone (the whistle stays clear); 0 is the plain voice |
+| **ENV** | WHISTLE LATCH: when you let go of a harmonic key the whistle stays on that harmonic (instead of returning to the KNOB 2 position) until the next key. ENV again turns it off |
 | **ARP** | HOLD: the next note latches as the drone and keeps sounding; every key after it plays the harmonic nearest its own pitch, at any octave (use OCT+ to play up high). ARP again turns it off |
 | **KNOB 1** | STYLE: KHOOMEI, SYGYT, KARGYRAA |
 | **KNOB 2** | WHISTLE: where the whistle sits; turn it to play melodies by hand. The mod wheel and CC 74 move it too |

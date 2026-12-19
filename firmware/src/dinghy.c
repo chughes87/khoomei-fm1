@@ -9,6 +9,7 @@
  *   SEL        DRONE / OVERTONE mode
  *   SELECT     turned: GRAVEL, a rough, rasping drone (per-cycle roughness, period doubling, a crackle; the whistle
  *              stays clear); 0 = the plain voice
+ *   ENV        WHISTLE LATCH: a released harmonic key leaves the whistle where it was, until the next one
  *   ARP        HOLD: the next note latches as the drone; after it every key plays the harmonic nearest its own pitch
  *              (change octave freely); ARP again = off, the drone stops
  *   KNOB 1     STYLE: KHOOMEI, SYGYT, KARGYRAA
@@ -99,6 +100,7 @@ static uint32_t last_note = 255, last_harm;
 static uint8_t held[16];                        /* the notes held, in the order they came */
 static uint32_t nheld, ot_mode;                 /* ot_mode: 0 DRONE, 1 OVERTONE */
 static uint32_t gravel_t = 0x80000000u;          /* when GRAVEL was last turned (the voice line shows it 1.5 s) */
+static uint32_t wlatch_on, wlatched;             /* WHISTLE LATCH (the ENV button): a released harmonic stays */
 static uint32_t hold_on, hold_drone = 255;      /* HOLD (the ARP button): the first note latches as the drone, every note
                                                  * after it is a harmonic at its own pitch, whatever the octave */
 static uint32_t note_inc(uint32_t note) { return INC_C9[note % 12u] >> (10u - note / 12u); }
@@ -114,7 +116,8 @@ static void voice_update(void)                  /* the held notes -> drone, harm
             iv = (int32_t)mel - (int32_t)drone;
             while (iv < 24) iv += 12;           /* below the 4th harmonic: up by octaves */
             th.harm = th_harm_for(iv - 24);     /* (+24 = 4 x f0 .. +48 = 16 x f0: the key's own pitch) */
-        } else th.harm = 0u;
+            wlatched = th.harm;
+        } else th.harm = wlatch_on ? wlatched : 0u;
         drone_inc = note_inc(drone);
         last_harm = th.harm;
         th.gate = 20000;
@@ -130,6 +133,8 @@ static void voice_update(void)                  /* the held notes -> drone, harm
     }
     drone_inc = note_inc(drone);
     th.harm = mel < 128u ? th_harm_for((int32_t)mel - (int32_t)drone) : 0u;
+    if (mel < 128u) wlatched = th.harm;
+    else if (wlatch_on) th.harm = wlatched;     /* WHISTLE LATCH: the last harmonic stays */
     last_harm = th.harm;
     th.gate = 20000;
     last_note = drone;
@@ -155,6 +160,7 @@ static void all_off(void)
 {
     nheld = 0;
     hold_drone = 255;
+    wlatched = 0;
     voice_update();
 }
 static int quiet(void)                          /* nothing sounds, not even a release */
@@ -300,7 +306,7 @@ static void draw_voice(void)                    /* the drone and where the whist
     }
     if (fm1_ms - gravel_t < 1500u) { p = put(s, "GRAVEL "); put_u(p, set.gravel); draw_text_box(0, 120, 240, &FONT_S, s, C_ACC, 1); return; }
     if (hold_on && hold_drone > 127u) { draw_text_box(0, 120, 240, &FONT_S, "HOLD: PLAY A DRONE NOTE", C_ACC, 1); return; }
-    if ((nheld || hold_drone < 128u) && last_harm) { p = put(p, "HARMONIC "); put_u(p, last_harm); }
+    if ((nheld || hold_drone < 128u) && th.harm) { p = put(p, "HARMONIC "); put_u(p, th.harm); }
     else { p = put(p, "WHISTLE "); put_u(p, set.wpos); }
     draw_text_box(0, 120, 240, &FONT_S, s, C_TXT, 1);
 }
@@ -330,7 +336,10 @@ static void draw_status(int32_t oct)
     char s[40], *p = put(s, "OCT");
     *p++ = oct < 0 ? '-' : '+';
     *p++ = (char)('0' + (oct < 0 ? -oct : oct));
-    p = put(p, hold_on ? " HOLD L" : set.mode ? " OVERTONE L" : " DRONE L");
+    if (wlatch_on)                              /* short labels: it must fit */
+        p = put(p, hold_on ? " HOLD+LAT L" : set.mode ? " OVTN+LAT L" : " DRN+LAT L");
+    else
+        p = put(p, hold_on ? " HOLD L" : set.mode ? " OVERTONE L" : " DRONE L");
     p = put_u(p, set.lock);
     p = put(p, " G"); p = put_u(p, set.growl);
     p = put(p, " V"); put_u(p, set.vowel);
@@ -460,6 +469,9 @@ static void app_main(void)
         if (b & (1u << BTN_PLAY)) clock_toggle();
         if (b & (1u << BTN_GLO)) page = page == 1u ? 0u : 1u;
         if (b & (1u << BTN_FX)) page = page == 2u ? 0u : 2u;
+        if (b & (1u << BTN_ENV)) {              /* WHISTLE LATCH on / off (off: back to the WHISTLE knob) */
+            wlatch_on ^= 1u; if (!wlatch_on) wlatched = 0; voice_update(); status_drawn = midi_drawn = ~0u;
+        }
         if (b & (1u << BTN_ARP)) {              /* HOLD on (waits for a drone) / off (the drone stops) */
             hold_on ^= 1u; hold_drone = 255; voice_update(); status_drawn = midi_drawn = ~0u;
         }
@@ -528,6 +540,7 @@ static void app_main(void)
         fm1_led_key(BTN_GLO, page == 1u);
         fm1_led_key(BTN_FX, page == 2u);
         fm1_led_key(BTN_ARP, hold_on);
+        fm1_led_key(BTN_ENV, wlatch_on);
         {
             static uint32_t beat_seen, beat_t;   /* PLAY: lit while it runs, out for a moment on each beat */
             if (clk_ui_beat != beat_seen) { beat_seen = clk_ui_beat; beat_t = fm1_ms; }
@@ -555,7 +568,7 @@ static void app_main(void)
                 if ((k2 != lit_drawn && fm1_ms - lad_t >= 40u) || lit_drawn == ~0u) { lit_drawn = k2; lad_t = fm1_ms; draw_ladder(); }
             }
             if (last_note != note_drawn) { note_drawn = last_note; draw_note(); }
-            if ((st = last_note | (nheld ? last_harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24 | hold_on << 25 |
+            if ((st = last_note | (nheld || hold_drone < 128u ? th.harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24 | hold_on << 25 |
                       (hold_drone < 128u) << 26 | (uint32_t)(fm1_ms - gravel_t < 1500u) << 27 | (uint32_t)set.gravel << 28) != midi_drawn) {
                 midi_drawn = st; draw_voice();
             }

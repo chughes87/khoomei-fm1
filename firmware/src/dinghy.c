@@ -17,9 +17,9 @@
  *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
  *   ALGORITHM  VOWEL: 64 = THROAT, the style's own; either side MonkSynth's FOF voice takes over the drone: U .. O .. A
  *              below, A .. E .. I above
- *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER, KNOB 4 GRAVEL (a rough, rasping
- *              drone; the whistle stays clear); SELECT pressed =
- *              all off / back to the defaults; FX again = back
+ *   FX         the FX page: KNOB 1 BREATH, KNOB 2 REVERB (a wide hall, reverb.h), KNOB 3 GRAVEL (a rough, rasping
+ *              drone; the whistle stays clear); all 0 by default; SELECT pressed = all off / a little breath and
+ *              reverb; FX again = back
  *   LFO        the LFO page: the drone's VIBRATO, KNOB 1 depth (0 = off, the default), KNOB 2 rate (1 .. 9 Hz);
  *              SELECT pressed = off / a gentle one; LFO again = back
  *   OCT- OCT+  the octave (kept in flash)
@@ -46,7 +46,9 @@ static void clock_rt(uint32_t st);
 
 /* ---- the sound (runs in the audio ISR: keep it short, no flash, no screen) */
 #include "throat.h"
+#include "reverb.h"
 static th_t th;                                 /* one voice: a throat singer is mono */
+static rv_t rv;                                 /* REVERB (the FX page): off by default */
 static volatile int32_t wheel_q12;              /* the SMK-37's pitch wheel, 1/4096 semitone (MIDI's bend: kit_midi.h) */
 static volatile uint32_t click_on;              /* the click on the beat (the GLOBAL page) */
 static volatile uint32_t drone_inc;             /* the drone, unbent (main loop) */
@@ -82,7 +84,21 @@ static void app_audio(int32_t *out, uint32_t n)
     clock_audio(n);                             /* the transport first: its ticks for this block */
     pitch = bend_q12() + wheel_q12;
     th.inc_tgt = (uint32_t)(((uint64_t)drone_inc * pitch_q16(pitch)) >> 16);   /* (int64 multiply: fine) */
-    th_render(&th, out, n, midi_vol_q15());
+    {                                           /* the voice, then the reverb on it (off: added to out as before) */
+        static int32_t vb[512], mono[256];
+        uint32_t done, k, m;
+        for (done = 0; done < n; done += m) {
+            m = n - done > 256u ? 256u : n - done;
+            for (k = 0; k < 2u * m; k++) vb[k] = 0;
+            th_render(&th, vb, m, midi_vol_q15());
+            for (k = 0; k < m; k++) {
+                out[2u * (done + k)] += vb[2u * k];
+                out[2u * (done + k) + 1u] += vb[2u * k + 1u];
+                mono[k] = vb[2u * k];
+            }
+            rv_process(&rv, mono, out + 2u * done, m);
+        }
+    }
     for (i = 0; i < n && click_left; i++) {     /* the click */
         int32_t s;
         if (click_wait) { click_wait--; continue; }
@@ -191,7 +207,8 @@ static int quiet(void)                          /* nothing sounds, not even a re
 static struct {
     uint8_t oct, ch, ver, sync_int, tempo, click, link, mode;
     uint8_t style, wpos, lock, growl, vowel, breath, wobble, jitter;   /* the voice and the FX page, 0..127 */
-    uint8_t gravel, vdepth, vrate, pad2;        /* GRAVEL, VIBRATO depth and rate (the LFO page); 0 = the plain voice */
+    uint8_t gravel, vdepth, vrate, reverb;      /* GRAVEL, VIBRATO depth and rate (the LFO page), REVERB; 0 = the plain voice
+                                                 * (wobble and jitter: 0.9.7 dropped them, their bytes stay unused) */
 } set = {0, 0, SET_VER, 0, 120, 0, 0, 1, TH_KHOOMEI, 50, 80, 0, 64, 0, 0, 0, 0, 0, 57, 0};   /* FX off: the voice as 0.1 had it */
 
 static void set_check(void)
@@ -204,7 +221,7 @@ static void set_check(void)
     if (set.link > 1u) set.link = 0;            /* (CONTROL is never where a power-on starts) */
     if (set.style >= TH_NSTYLE) set.style = TH_KHOOMEI;
     set.wpos &= 127u; set.lock &= 127u; set.growl &= 127u; set.vowel &= 127u;
-    set.breath &= 127u; set.wobble &= 127u; set.jitter &= 127u; set.gravel &= 127u;
+    set.breath &= 127u; set.wobble &= 127u; set.jitter &= 127u; set.gravel &= 127u; set.reverb &= 127u;
 }
 static void set_load(void)
 {
@@ -222,7 +239,8 @@ static void voice_params(void)                  /* the settings -> the ISR's voi
     w += midi_mod;                              /* the mod wheel pushes the whistle up */
     if (w > 127u) w = 127u;
     th.style = set.style; th.wpos = w * 1023u / 127u; th.lock = set.lock; th.growl = set.growl; th.vowel = set.vowel;
-    th.breath = set.breath; th.wobble = set.wobble; th.jitter = set.jitter; th.gravel = set.gravel;
+    th.breath = set.breath; th.wobble = 0; th.jitter = 0;   /* (dropped in 0.9.7) */
+    rv.amount = set.reverb; th.gravel = set.gravel;
     th.vdepth = set.vdepth; th.vrate = set.vrate;
     ot_mode = set.mode;
 }
@@ -373,15 +391,13 @@ static void draw_fx(void)                       /* the FX page: the realism */
 {
     char s[40], *p;
     lcd_fill(0, 82, 240, 130, C_BLACK);
-    draw_text_box(0, 82, 240, &FONT_S, "FX  REALISM", C_ACC, 1);
+    draw_text_box(0, 82, 240, &FONT_S, "FX", C_ACC, 1);
     p = put(s, "K1 BREATH  "); put_u(p, set.breath);
-    draw_text_box(0, 106, 240, &FONT_S, s, C_TXT, 1);
-    p = put(s, "K2 WOBBLE  "); put_u(p, set.wobble);
-    draw_text_box(0, 128, 240, &FONT_S, s, C_TXT, 1);
-    p = put(s, "K3 JITTER  "); put_u(p, set.jitter);
-    draw_text_box(0, 150, 240, &FONT_S, s, C_TXT, 1);
-    p = put(s, "K4 GRAVEL  "); put_u(p, set.gravel);
-    draw_text_box(0, 172, 240, &FONT_S, s, C_TXT, 1);
+    draw_text_box(0, 112, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K2 REVERB  "); put_u(p, set.reverb);
+    draw_text_box(0, 136, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K3 GRAVEL  "); put_u(p, set.gravel);
+    draw_text_box(0, 160, 240, &FONT_S, s, C_TXT, 1);
     draw_text_box(0, 194, 240, &FONT_S, "SELECT = OFF / ON   FX = BACK", C_OFF, 1);
 }
 
@@ -543,12 +559,11 @@ static void app_main(void)
             int32_t c;
             uint32_t chg = 0;
             if ((e = link_enc_take(ENC_KNOB1)) != 0) { c = (int32_t)set.breath + e * 4; set.breath = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
-            if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.wobble + e * 4; set.wobble = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
-            if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.jitter + e * 4; set.jitter = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
-            if ((e = link_enc_take(ENC_KNOB4)) != 0) { c = (int32_t)set.gravel + e * 4; set.gravel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
-            if (b & (1u << BTN_SEL)) {          /* SELECT pressed: all four off, or the gentle realism (no gravel) */
-                if (set.breath || set.wobble || set.jitter || set.gravel) set.breath = set.wobble = set.jitter = set.gravel = 0;
-                else { set.breath = 45; set.wobble = 40; set.jitter = 25; }   /* (off is the default: 0.1's voice) */
+            if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.reverb + e * 4; set.reverb = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.gravel + e * 4; set.gravel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if (b & (1u << BTN_SEL)) {          /* SELECT pressed: all off, or a little breath and reverb (no gravel) */
+                if (set.breath || set.reverb || set.gravel) set.breath = set.reverb = set.gravel = 0;
+                else { set.breath = 45; set.reverb = 40; }   /* (off is the default: 0.1's voice) */
                 chg = 1;
             }
             if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }

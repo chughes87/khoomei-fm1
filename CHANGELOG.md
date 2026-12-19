@@ -2,6 +2,13 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.7 – 2026-12-19 (FM-1_959)
+
+**REVERB on the FX page, and a shorter FX page.** FX is now KNOB 1 BREATH, KNOB 2 REVERB (a wide, open hall of about
+2.5 s, stereo: Freeverb's eight combs and four allpasses a side, in integers), KNOB 3 GRAVEL. WOBBLE and JITTER are
+gone. All off by default; SELECT there: all off / a little breath and reverb. With the reverb at 0 the sound is the
+dry voice exactly as before.
+
 ## 0.9.6 – 2026-12-19 (FM-1_959)
 
 **A new VOWEL voice (ALGORITHM), after MONK-1.** Away from the middle the drone crossfades into MonkSynth's FOF voice,

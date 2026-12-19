@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.1 – 2026-12-19 (FM-1_959)
+
+**STYLE on the PRESETS knob, GRAVEL on KNOB 1.** Turn PRESETS for KHOOMEI / SYGYT / KARGYRAA (it works on every
+page); KNOB 1 is now GRAVEL; turning SELECT does nothing. The MIDI channel is on the GLOBAL page (KNOB 1) only.
+The voice is unchanged.
+
 ## 0.9 – 2026-12-19 (FM-1_959)
 
 **HOLD follows the octave.** In HOLD each key now plays the harmonic nearest its own pitch over the drone, from the

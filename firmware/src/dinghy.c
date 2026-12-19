@@ -7,12 +7,12 @@
  *              OVERTONE mode: the lowest key held is the drone; any key above it plays a harmonic of that drone
  *              (a scale over the drone walks harmonics 4..16: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th)
  *   SEL        DRONE / OVERTONE mode
- *   SELECT     turned: GRAVEL, a rough, rasping drone (per-cycle roughness, period doubling, a crackle; the whistle
- *              stays clear); 0 = the plain voice
  *   ENV        WHISTLE LATCH: a released harmonic key leaves the whistle where it was, until the next one
  *   ARP        HOLD: the next note latches as the drone; after it every key plays the harmonic nearest its own pitch
  *              (change octave freely); ARP again = off, the drone stops
- *   KNOB 1     STYLE: KHOOMEI, SYGYT, KARGYRAA
+ *   PRESETS    STYLE: KHOOMEI, SYGYT, KARGYRAA
+ *   KNOB 1     GRAVEL, a rough, rasping drone (per-cycle roughness, period doubling, a crackle; the whistle stays
+ *              clear); 0 = the plain voice
  *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
  *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
  *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
@@ -20,7 +20,6 @@
  *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER; SELECT pressed =
  *              all off / back to the defaults; FX again = back
  *   OCT- OCT+  the octave (kept in flash)
- *   PRESETS    the MIDI channel: OMNI (in: all, out: 1) or 1..16
  *   PLAY       starts / stops the transport (our own tempo; with a MIDI clock coming in, the master leads)
  *   GLO        the GLOBAL page: KNOB 1 MIDI channel, KNOB 2 SYNC AUTO / INTERNAL, KNOB 3 tempo, KNOB 4 the click,
  *              REC tapped = tap tempo, SELECT pressed = VIBE LINK OFF > ON > CONTROL (FM-1); GLO or HOME = back
@@ -494,10 +493,10 @@ static void app_main(void)
             hold_on ^= 1u; hold_drone = 255; voice_update(); status_drawn = midi_drawn = ~0u;
         }
         if (b & (1u << BTN_HOME)) page = 0;
-        if ((e = link_enc_take(ENC_PRESETS)) != 0) {   /* detents turned since the last call */
-            int32_t c = (int32_t)set.ch + e;
-            set.ch = (uint8_t)(c < 0 ? 0 : c > 16 ? 16 : c);
-            dirty = 1; t_change = fm1_ms; page_drawn = ~0u;
+        if ((e = link_enc_take(ENC_PRESETS)) != 0) {   /* STYLE: each detent the next one; its own lock and growl */
+            set.style = (uint8_t)(((int32_t)set.style + (e > 0 ? 1 : TH_NSTYLE - 1)) % TH_NSTYLE);
+            set.lock = TH_STYLE[set.style].lock; set.growl = TH_STYLE[set.style].growl;
+            dirty = 1; t_change = fm1_ms; page_drawn = note_drawn = midi_drawn = status_drawn = ~0u;
         }
         if (page == 1u) {                       /* GLOBAL */
             int32_t c;
@@ -525,15 +524,11 @@ static void app_main(void)
         } else {                                /* the voice */
             int32_t c;
             uint32_t chg = 0;
-            if ((e = link_enc_take(ENC_KNOB1)) != 0) {   /* STYLE: each detent the next one; its own lock and growl */
-                set.style = (uint8_t)(((int32_t)set.style + (e > 0 ? 1 : TH_NSTYLE - 1)) % TH_NSTYLE);
-                set.lock = TH_STYLE[set.style].lock; set.growl = TH_STYLE[set.style].growl;
-                chg = 1; note_drawn = ~0u;
-            }
             if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.wpos + e; set.wpos = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); cc74 = 255; chg = 1; }
             if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.lock + e * 4; set.lock = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if ((e = link_enc_take(ENC_KNOB4)) != 0) { c = (int32_t)set.growl + e * 4; set.growl = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
-            if ((e = link_enc_take(ENC_SELECT)) != 0) {   /* GRAVEL: shown on the voice line for a moment */
+            (void)link_enc_take(ENC_SELECT);           /* (SELECT turned: nothing here) */
+            if ((e = link_enc_take(ENC_KNOB1)) != 0) {    /* GRAVEL: shown on the voice line for a moment */
                 c = (int32_t)set.gravel + e * 4; set.gravel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c);
                 gravel_t = fm1_ms; chg = 1;
             }

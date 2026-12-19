@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Khoomei installer for the FM-1</title>
+<title>Khoomei 0.2 installer for the FM-1</title>
 <style>
   :root { color-scheme: dark; --acc: #ffa500; }
   body { font: 16px/1.5 system-ui, sans-serif; background: #111; color: #ddd; margin: 0; padding: 20px; max-width: 560px; margin-inline: auto; }
@@ -26,6 +26,7 @@
 <body>
 <h1>KHOOMEI</h1>
 <p class="sub">Tuvan throat singing for the M-VAVE FM-1 · installer</p>
+<p style="font-size:20px;margin:0 0 8px">Version <b id="ver" style="color:var(--acc)">0.2</b> <span style="color:#888;font-size:14px">(adds the FX realism page)</span></p>
 
 <div class="card">
   <ol>
@@ -72,7 +73,8 @@ function useBytes(bytes, label) {
     const p = productOf(bytes);
     if (!p || !/^FM-1_/.test(p)) throw new Error(`not an FM-1 package (identity ${p || "none"})`);
     image = logicalImage(bytes); product = p; name = label;
-    $("pkginfo").innerHTML = `<b>${label}</b><br><span style="color:#888">identity ${p}, ${bytes.length.toLocaleString()} bytes</span>`;
+    const m = /^FM-1_95(\d)$/.exec(p), ver = m ? (m[1] === "0" ? "dev" : "0." + m[1]) : "";
+    $("pkginfo").innerHTML = `<b>${label}${ver ? " " + ver : ""}</b><br><span style="color:#888">identity ${p}, ${bytes.length.toLocaleString()} bytes. The FM-1 shows v${ver || "?"} under the name once installed.</span>`;
     $("go").disabled = writing;
     say("");
   } catch (e) {

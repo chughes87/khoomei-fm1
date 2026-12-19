@@ -6,7 +6,7 @@ overtone series.
 
 <p align="center"><img src="docs/screen.png" width="240" alt="Khoomei's screen in overtone mode: KHOOMEI, F2 DRONE, HARMONIC 8"></p>
 
-> **Status: 1.0.** Played on a real FM-1 throughout its development. Installing firmware is at your own risk; hold
+> **Status: 1.1.** Played on a real FM-1 throughout its development. Installing firmware is at your own risk; hold
 > **OCT-** while switching on for the USB rescue. Package identity `FM-1_959` (every release).
 
 **Install it** from Chrome or Edge, phone or computer, with the FM-1 plugged in by USB:
@@ -17,7 +17,7 @@ overtone series.
 | | |
 | --- | --- |
 | **Keys** | OVERTONE mode (the default): the lowest key held is the drone and any key above it plays one of its harmonics: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th, up to the 16th. DRONE mode: the last key held is the drone (mono, it glides) and KNOB 2 moves the whistle |
-| **SELECT** (press) | OVERTONE / DRONE mode |
+| **SELECT** (press) | OVERTONE / DRONE mode. In OVERTONE (the default) and in HOLD the whistle is silent until a second key plays a harmonic (or the latch keeps one); one key alone is the bare drone. In DRONE the whistle always sounds, where KNOB 2 puts it |
 | **SELECT** (turn) | SUB: a true sub-octave under the drone, as in kargyraa (a reedy voice an octave down, and every other pulse of the drone weaker); 0 = off |
 | **ENV** | WHISTLE LATCH: when you let go of a harmonic key the whistle stays on that harmonic (instead of returning to the KNOB 2 position) until the next key. ENV again turns it off |
 | **ARP** | HOLD: the next note latches as the drone and keeps sounding. After it the keys are the harmonics in a row, one key (black or white) one harmonic: at OCT-2 the leftmost key is the 3rd harmonic (the lowest the whistle can sing), the next key the 4th, and so on up, to the 32nd (or as high as keeps the whistle under 8 kHz). OCT+ moves 12 harmonics up. ARP again turns it off |

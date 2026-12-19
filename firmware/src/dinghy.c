@@ -13,6 +13,7 @@
  *              harmonic: OCT-2's leftmost key the 3rd (the whistle's lowest), each key up the next; ARP again = off
  *   PRESETS    STYLE: KHOOMEI, SYGYT, KARGYRAA (any page)
  *   KNOB 1     STYLE too
+ *   (OVERTONE and HOLD: the whistle sounds only while a harmonic plays, a second key or a latched one; DRONE: always)
  *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
  *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
  *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
@@ -257,6 +258,8 @@ static void voice_params(void)                  /* the settings -> the ISR's voi
     rv.amount = set.reverb; th.gravel = set.gravel;
     th.vdepth = set.vdepth; th.vrate = set.vrate; th.sub = set.sub;
     ot_mode = set.mode;
+    th.wgate = (!set.mode && !hold_on) || th.harm ? 1u : 0u;   /* OVERTONE and HOLD: the whistle only with a second key
+                                                 * (a harmonic, or one latched); DRONE: always, where KNOB 2 puts it */
 }
 
 /* ---- the screen: the name, the last note big, the keyboard with what sounds, the octave; or the GLOBAL page */

@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_959 (SMK-37 Pro_959) from 1.0 on, in every release; before it FM-1_95Y for 0.Y.
 
+## 1.1 – 2026-12-19 (FM-1_959)
+
+**The whistle waits for a second key.** In OVERTONE (the default) and HOLD, one key alone is the bare drone: the
+whistle fades in (~12 ms) when a second key plays a harmonic, and out when it is let go (unless the latch on ENV
+holds it). In DRONE mode the whistle always sounds, where KNOB 2 puts it, as before.
+
 ## 1.0 – 2026-12-19 (FM-1_959)
 
 **The first public release**: 0.9.9's sound and controls. The package identity is FM-1_959 for good (the hub's

@@ -60,6 +60,7 @@ typedef struct {
     volatile uint32_t breath, wobble, jitter;
     volatile uint32_t vdepth, vrate;            /* LFO page: the drone's VIBRATO, depth (0 = off, the default) and rate */
     volatile uint32_t gravel;
+    volatile uint32_t wgate;                    /* the whistle sounds (1) or fades out (0): the app's choice */
     volatile uint32_t sub;                      /* SUB 0..127: a true sub-octave voice at f0/2 (kargyraa's false folds); 0 = off */                   /* GRAVEL 0..127 (0 by default: the voice as it was) */   /* the FX page, 0..127, all 0 by default: then the sound is 0.1's, bit for bit */
     /* the ISR's own */
     uint32_t inc;                               /* f0 now (glides to inc_tgt) */
@@ -77,6 +78,7 @@ typedef struct {
     int32_t grain[TH_GRAIN];                    /* FOF: one pitch period's grain, three formants and breath */
     int32_t obuf[2048];                         /* FOF: the grains overlapped, read one sample a frame */
     uint32_t vph; int32_t vd;                   /* VIBRATO: its phase, its depth now (eases in and out, no jump) */
+    int32_t wg;                                 /* the whistle's level now, Q15 (eases to wgate: no click) */
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
     uint32_t n1, n2;                            /* lower harmonic of each formant */
@@ -101,6 +103,7 @@ static void th_init(th_t *t)
     for (i = 0; i < sizeof *t; i++) p[i] = 0;
     t->inc = t->inc_tgt = TH_HZ(130);
     t->wpos = 400; t->lock = TH_STYLE[0].lock; t->vowel = 64;
+    t->wgate = 1; t->wg = 32767;
     t->r_w = t->r_ws = 8 << 8; t->r_1 = 4 << 8;
     t->rnd = 0x1234567u; t->frnd = 0x13579BDu; t->nrnd = 0x2468ACEu; t->amod = 32767; t->grnd = 0x5A5A5A5u; t->ga = t->gt = 32767;
 }
@@ -193,6 +196,7 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
     }
     if (rw_t < (3 << 8)) rw_t = 3 << 8;
     t->r_w += (rw_t - t->r_w) >> 5;             /* ~25 ms: a singer's tongue, not a jump */
+    if (!t->wg) t->r_w = rw_t;                  /* (silent: it waits where it will sound, no glide in from elsewhere) */
     {                                           /* LOCK shapes where the whistle is; then it may move at most ~1
                                                  * harmonic in 23 ms, so a snap is a quick glide, never a splatter */
         uint32_t n0 = t->n2, nn;
@@ -200,7 +204,7 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
         th_split(t->r_w, t->lock, &nn, &ww);
         shaped = (int32_t)(nn << 8) + (ww >> 7);
         d = shaped - t->r_ws;
-        t->r_ws += d > 8 ? 8 : d < -8 ? -8 : d;
+        t->r_ws += t->wg ? (d > 8 ? 8 : d < -8 ? -8 : d) : d;
         th_split(t->r_ws, 0, &t->n2, &t->w2);
         t->w2 = (t->r_ws & 255) << 7;
         t->dw2 = t->n2 == n0 ? (t->w2 - t->w2_now) / (int32_t)TH_SUB : 0;
@@ -302,7 +306,13 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
         t->gph = ph;
         c1 = th_sine(ph * t->n2 + pm * i2);     /* the whistle: n2 .. n2+1 */
         c2 = th_sine(ph * (t->n2 + 1u) + pm * i2);
-        s += ((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15;
+        if (t->wg == 32767 && t->wgate)         /* (on: exactly as before) */
+            s += ((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15;
+        else {                                  /* fading in or out over ~12 ms, or silent */
+            t->wg += t->wgate ? 64 : -64;
+            t->wg = t->wg < 0 ? 0 : t->wg > 32767 ? 32767 : t->wg;
+            s += ((((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15) * t->wg) >> 15;
+        }
         if (breath) {                           /* FX breath: noise, band-passed ~400 Hz..3 kHz, pulsing with the glottis */
             int32_t nz, bp;
             t->nrnd = t->nrnd * 1664525u + 1013904223u;

@@ -20,7 +20,7 @@ overtone series.
 | **KNOB 3** | LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one (as singers do) |
 | **KNOB 4** | GROWL: kargyraa's sub-octave |
 | **ALGORITHM** | VOWEL: moves the first formant |
-| **FX** | The REALISM page: KNOB 1 BREATH (breath noise pulsing with the voice), KNOB 2 WOBBLE (slow drift of the drone's pitch and level), KNOB 3 JITTER (small random pitch movement). Press SELECT there to switch all three off / back on. FX again returns |
+| **FX** | The REALISM page: KNOB 1 BREATH (breath noise pulsing with the voice), KNOB 2 WOBBLE (slow drift of the drone's pitch and level), KNOB 3 JITTER (small random pitch movement). All three are off by default (the pure voice); press SELECT there to switch them on at gentle settings / off again. FX again returns |
 | **OCT- OCT+**, **PRESETS**, **GLO**, **PLAY** | octave, MIDI channel, the GLOBAL page (tempo, sync, VIBE LINK), transport, as in Dinghy |
 
 MIDI in over USB and the TRS jack: notes, pitch bend, mod wheel (whistle), CC 74 (whistle), sustain, CC 7.

@@ -144,11 +144,11 @@ static int quiet(void)                          /* nothing sounds, not even a re
 #include "kit_backup.h"                         /* the backup page: settings, blobs, slots to a file and back */
 
 /* ---- what survives a power-off (add yours, up to SECTOR_MAX bytes) */
-#define SET_VER 2u                              /* (Khoomei's own store: STORE_MAGIC "KHOM") */
+#define SET_VER 3u                              /* (Khoomei's own store: STORE_MAGIC "KHOM") */
 static struct {
     uint8_t oct, ch, ver, sync_int, tempo, click, link, mode;
     uint8_t style, wpos, lock, growl, vowel, breath, wobble, jitter;   /* the voice and the FX page, 0..127 */
-} set = {0, 0, SET_VER, 0, 120, 0, 0, 0, TH_KHOOMEI, 50, 80, 0, 64, 45, 40, 25};
+} set = {0, 0, SET_VER, 0, 120, 0, 0, 0, TH_KHOOMEI, 50, 80, 0, 64, 0, 0, 0};   /* FX off: the voice as 0.1 had it */
 
 static void set_check(void)
 {
@@ -166,7 +166,7 @@ static void set_load(void)
     if (settings_load(&set, sizeof set) || set.ver != SET_VER) {
         set.oct = 0; set.ch = 0; set.ver = SET_VER; set.sync_int = 0; set.tempo = 120; set.click = 0; set.link = 0;
         set.mode = 0; set.style = TH_KHOOMEI; set.wpos = 50; set.lock = TH_STYLE[0].lock; set.growl = 0; set.vowel = 64;
-        set.breath = 45; set.wobble = 40; set.jitter = 25;
+        set.breath = 0; set.wobble = 0; set.jitter = 0;
     }
     set_check();
 }
@@ -457,7 +457,7 @@ static void app_main(void)
             if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.jitter + e * 4; set.jitter = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if (b & (1u << BTN_SEL)) {          /* SELECT pressed: all three off, or back to the defaults */
                 if (set.breath || set.wobble || set.jitter) set.breath = set.wobble = set.jitter = 0;
-                else { set.breath = 45; set.wobble = 40; set.jitter = 25; }
+                else { set.breath = 45; set.wobble = 40; set.jitter = 25; }   /* (off is the default: 0.1's voice) */
                 chg = 1;
             }
             if (chg) { dirty = 1; t_change = fm1_ms; page_drawn = ~0u; }

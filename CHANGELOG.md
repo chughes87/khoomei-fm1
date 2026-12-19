@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.4 – 2026-12-19 (FM-1_954)
+
+**The voice is 0.1's again.** 0.2's realism, on by default, took the throat singing out of it. The engine is back to
+the first build's, bit for bit (checked by rendering both). The FX page stays, off by default: with BREATH, WOBBLE
+and JITTER at 0 the sound is exactly 0.1's. Saved settings start fresh once, with FX off.
+
 ## 0.3 – 2026-12-19 (FM-1_953)
 
 **A Tuvan look.** A night sky over the Sayan mountains behind the name, gold, and the khee meander (the border

@@ -53,7 +53,7 @@ typedef struct {
     volatile uint32_t lock;                     /* 0..127 */
     volatile uint32_t growl;                    /* 0..127 */
     volatile uint32_t vowel;                    /* 0..127, 64 = the style's own F1 */
-    volatile uint32_t breath, wobble, jitter;   /* the FX page, 0..127: breath noise, slow drone wobble, pitch jitter */
+    volatile uint32_t breath, wobble, jitter;   /* the FX page, 0..127, all 0 by default: then the sound is 0.1's, bit for bit */
     /* the ISR's own */
     uint32_t inc;                               /* f0 now (glides to inc_tgt) */
     uint32_t ph_sub;                            /* phase at f0/2 */
@@ -61,8 +61,8 @@ typedef struct {
     int32_t r_w, r_1, r_ws;                     /* whistle and F1 position in harmonics, Q8 (glide); r_ws: locked, slewed */
     int32_t jit, jit_tgt;                       /* pitch jitter, Q16 deviation */
     uint32_t rnd, jcount;
-    uint32_t nrnd, wph1, wph2, wph3;            /* breath noise; the wobble's three slow phases */
-    int32_t jt, jt1, jt2, lp1, lp2, amod;       /* jitter target and its two smoothing stages; breath filters; wobble level */
+    uint32_t frnd, fcount, nrnd, wph1, wph2, wph3;   /* FX: their own random numbers and counters (the voice's stay as 0.1's) */
+    int32_t jt, jt1, jt2, lp1, lp2, amod;
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
     uint32_t n1, n2;                            /* lower harmonic of each formant */
@@ -88,8 +88,7 @@ static void th_init(th_t *t)
     t->inc = t->inc_tgt = TH_HZ(130);
     t->wpos = 400; t->lock = TH_STYLE[0].lock; t->vowel = 64;
     t->r_w = t->r_ws = 8 << 8; t->r_1 = 4 << 8;
-    t->rnd = 0x1234567u; t->nrnd = 0x2468ACEu; t->amod = 32767;
-    t->breath = 45; t->wobble = 40; t->jitter = 25;
+    t->rnd = 0x1234567u; t->frnd = 0x13579BDu; t->nrnd = 0x2468ACEu; t->amod = 32767;
 }
 
 /* where a formant at phase step f sits over f0 (step inc), in harmonics Q8: f / inc * 256, 32-bit only */
@@ -121,28 +120,28 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
     /* f0 glides (~20 ms); a slow drift (+-0.05 %) keeps it from sounding frozen */
     if (t->inc < tgt) t->inc += ((tgt - t->inc) >> 4) + 1u;
     else if (t->inc > tgt) t->inc -= ((t->inc - tgt) >> 4) + 1u;
-    if ((t->jcount & 127u) == 127u) {           /* a new drift target every ~94 ms (the LCG's top bits: its low ones repeat) */
+    if (++t->jcount >= 128u) {                  /* a new drift target every ~94 ms (the LCG's top bits: its low ones repeat) */
+        t->jcount = 0;
         t->rnd = t->rnd * 1664525u + 1013904223u;
         t->jit_tgt = ((int32_t)(t->rnd >> 24) - 128) << 6;   /* +-8192: Q16 of (inc >> 8) = +-0.05 % */
     }
     t->jit += (t->jit_tgt - t->jit) >> 7;       /* slewed over ~90 ms: a slow drift, no steps */
-    {   /* FX: WOBBLE, two slow incommensurate sines (0.37, 0.61 Hz) on the pitch (up to +-0.6 %) and a third (0.23 Hz)
-         * on the level (up to +-12 %); JITTER, a random pitch target every ~46 ms, smoothed twice (~12 ms each) so it
-         * never steps: up to +-0.25 %. Pitch deviations are in 1/2^24 of f0, like the drift. */
+    t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 12) * (t->jit >> 4)) >> 8)) >> 1;   /* (at f0/2) */
+    if (t->wobble || t->jitter || t->jt2) {    /* FX: WOBBLE (slow sines on pitch and level) and JITTER (smoothed twice) */
         int32_t wob, dev;
         t->wph1 += 1153000u; t->wph2 += 1901000u; t->wph3 += 717000u;
         wob = (th_sine(t->wph1) * 2 + th_sine(t->wph2)) / 3;
-        dev = t->jit + ((wob * (int32_t)t->wobble * 24) >> 10);
+        dev = t->jit + ((wob * (int32_t)t->wobble * 24) >> 10);   /* 1/2^24 of f0: up to +-0.6 % */
         t->amod = 32767 - (int32_t)t->wobble * 26 + ((th_sine(t->wph3) * (int32_t)t->wobble) >> 10);
-        if (++t->jcount % 64u == 0u) {          /* (jcount also paces the drift: 128 = 2 x 64) */
-            t->rnd = t->rnd * 1664525u + 1013904223u;
-            t->jt = (((int32_t)(t->rnd >> 24) - 128) * (int32_t)t->jitter * 10) >> 2;   /* +-128*127*10/4 = +-0.24 % */
+        if (++t->fcount % 64u == 0u) {
+            t->frnd = t->frnd * 1664525u + 1013904223u;
+            t->jt = (((int32_t)(t->frnd >> 24) - 128) * (int32_t)t->jitter * 10) >> 2;   /* up to +-0.24 % */
         }
         t->jt1 += (t->jt - t->jt1) >> 4;
         t->jt2 += (t->jt1 - t->jt2) >> 4;
         dev += t->jt2;
-        t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 12) * (dev >> 4)) >> 8)) >> 1;   /* (at f0/2) */
-    }
+        t->step = (t->inc + (uint32_t)(((int32_t)(t->inc >> 12) * (dev >> 4)) >> 8)) >> 1;
+    } else t->amod = 32767;
 
     /* F1: the style's vowel, moved +-40 % by VOWEL */
     f1 = TH_HZ(st->f1_hz);
@@ -187,7 +186,7 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
     uint32_t i, ph_sub = t->ph_sub;
     int32_t amp = t->amp, g = t->gate;
     int32_t growl = (int32_t)t->growl * 258;    /* 0..32766 */
-    int32_t breath = (int32_t)t->breath * 200, amod = t->amod;   /* breath gain up to ~0.78 */
+    int32_t breath = (int32_t)t->breath * 200, amod = t->amod, wob_on = t->wobble != 0u;
     uint32_t bi = st->b_idx, i1 = st->f1_idx, i2 = st->w_idx;
     int32_t a0 = st->a0, a1 = st->a1, a2 = st->a2;
     if (!amp && !g) { t->left = 0; return; }    /* silent: costs nothing */
@@ -210,10 +209,10 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
         c1 = th_sine(ph * t->n2 + pm * i2);     /* the whistle: n2 .. n2+1 */
         c2 = th_sine(ph * (t->n2 + 1u) + pm * i2);
         s += ((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15;
-        if (breath) {                           /* breath: noise, band-passed ~400 Hz..3 kHz, pulsing with the glottis */
+        if (breath) {                           /* FX breath: noise, band-passed ~400 Hz..3 kHz, pulsing with the glottis */
             int32_t nz, bp;
             t->nrnd = t->nrnd * 1664525u + 1013904223u;
-            nz = (int32_t)t->nrnd >> 17;        /* +-16384 */
+            nz = (int32_t)t->nrnd >> 17;
             t->lp1 += ((nz - t->lp1) * 11400) >> 15;
             t->lp2 += ((t->lp1 - t->lp2) * 1815) >> 15;
             bp = t->lp1 - t->lp2;
@@ -223,7 +222,9 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
             x = th_sine(ph_sub);
             s += (((s * x) >> 15) * growl) >> 15;
         }
-        s = (((((s * amp) >> 15) * amod) >> 15) * vol) >> 15;
+        s = (s * amp) >> 15;
+        if (wob_on) s = (s * amod) >> 15;       /* (FX wobble's level) */
+        s = (s * vol) >> 15;
         s = s > 32000 ? 32000 : s < -32000 ? -32000 : s;
         out[2u * i] += s;
         out[2u * i + 1u] += s;

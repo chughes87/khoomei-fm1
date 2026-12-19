@@ -18,12 +18,12 @@ overtone series.
 | **ENV** | WHISTLE LATCH: when you let go of a harmonic key the whistle stays on that harmonic (instead of returning to the KNOB 2 position) until the next key. ENV again turns it off |
 | **ARP** | HOLD: the next note latches as the drone and keeps sounding; every key after it plays the harmonic nearest its own pitch, at any octave (use OCT+ to play up high). ARP again turns it off |
 | **PRESETS** | STYLE: KHOOMEI, SYGYT, KARGYRAA |
-| **KNOB 1** | GRAVEL: a rough, rasping drone (the whistle stays clear); 0 is the plain voice |
+| **KNOB 1** | STYLE too |
 | **KNOB 2** | WHISTLE: where the whistle sits; turn it to play melodies by hand. The mod wheel and CC 74 move it too |
 | **KNOB 3** | LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one (as singers do) |
 | **KNOB 4** | GROWL: kargyraa's sub-octave |
 | **ALGORITHM** | VOWEL: moves the first formant |
-| **FX** | The REALISM page: KNOB 1 BREATH (breath noise pulsing with the voice), KNOB 2 WOBBLE (slow drift of the drone's pitch and level), KNOB 3 JITTER (small random pitch movement). All three are off by default (the pure voice); press SELECT there to switch them on at gentle settings / off again. FX again returns |
+| **FX** | The REALISM page: KNOB 1 BREATH (breath noise pulsing with the voice), KNOB 2 WOBBLE (slow drift of the drone's pitch and level), KNOB 3 JITTER (small random pitch movement), KNOB 4 GRAVEL (a rough, rasping drone; the whistle stays clear). All four are off by default (the pure voice); press SELECT there to switch them on at gentle settings / off again. FX again returns |
 | **OCT- OCT+**, **GLO**, **PLAY** | octave, the GLOBAL page (MIDI channel, tempo, sync, VIBE LINK), transport, as in Dinghy |
 
 MIDI in over USB and the TRS jack: notes, pitch bend, mod wheel (whistle), CC 74 (whistle), sustain, CC 7.

@@ -2,6 +2,12 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.2 – 2026-12-19 (FM-1_959)
+
+**GRAVEL on the FX page, KNOB 4**, beside BREATH, WOBBLE and JITTER. SELECT there turns all four off (and back on
+turns on the gentle realism, without gravel). KNOB 1 on the main page is STYLE again, as well as PRESETS. The voice is
+unchanged.
+
 ## 0.9.1 – 2026-12-19 (FM-1_959)
 
 **STYLE on the PRESETS knob, GRAVEL on KNOB 1.** Turn PRESETS for KHOOMEI / SYGYT / KARGYRAA (it works on every

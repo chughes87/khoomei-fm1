@@ -10,14 +10,14 @@
  *   ENV        WHISTLE LATCH: a released harmonic key leaves the whistle where it was, until the next one
  *   ARP        HOLD: the next note latches as the drone; after it every key plays the harmonic nearest its own pitch
  *              (change octave freely); ARP again = off, the drone stops
- *   PRESETS    STYLE: KHOOMEI, SYGYT, KARGYRAA
- *   KNOB 1     GRAVEL, a rough, rasping drone (per-cycle roughness, period doubling, a crackle; the whistle stays
- *              clear); 0 = the plain voice
+ *   PRESETS    STYLE: KHOOMEI, SYGYT, KARGYRAA (any page)
+ *   KNOB 1     STYLE too
  *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
  *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
  *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
  *   ALGORITHM  VOWEL: moves the first formant (o .. a)
- *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER; SELECT pressed =
+ *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER, KNOB 4 GRAVEL (a rough, rasping
+ *              drone; the whistle stays clear); SELECT pressed =
  *              all off / back to the defaults; FX again = back
  *   OCT- OCT+  the octave (kept in flash)
  *   PLAY       starts / stops the transport (our own tempo; with a MIDI clock coming in, the master leads)
@@ -369,12 +369,14 @@ static void draw_fx(void)                       /* the FX page: the realism */
     lcd_fill(0, 82, 240, 130, C_BLACK);
     draw_text_box(0, 82, 240, &FONT_S, "FX  REALISM", C_ACC, 1);
     p = put(s, "K1 BREATH  "); put_u(p, set.breath);
-    draw_text_box(0, 112, 240, &FONT_S, s, C_TXT, 1);
+    draw_text_box(0, 106, 240, &FONT_S, s, C_TXT, 1);
     p = put(s, "K2 WOBBLE  "); put_u(p, set.wobble);
-    draw_text_box(0, 136, 240, &FONT_S, s, C_TXT, 1);
+    draw_text_box(0, 128, 240, &FONT_S, s, C_TXT, 1);
     p = put(s, "K3 JITTER  "); put_u(p, set.jitter);
-    draw_text_box(0, 160, 240, &FONT_S, s, C_TXT, 1);
-    draw_text_box(0, 190, 240, &FONT_S, "SELECT = OFF / ON   FX = BACK", C_OFF, 1);
+    draw_text_box(0, 150, 240, &FONT_S, s, C_TXT, 1);
+    p = put(s, "K4 GRAVEL  "); put_u(p, set.gravel);
+    draw_text_box(0, 172, 240, &FONT_S, s, C_TXT, 1);
+    draw_text_box(0, 194, 240, &FONT_S, "SELECT = OFF / ON   FX = BACK", C_OFF, 1);
 }
 
 static void draw_global(void)                   /* the GLOBAL page, all of it */
@@ -515,8 +517,9 @@ static void app_main(void)
             if ((e = link_enc_take(ENC_KNOB1)) != 0) { c = (int32_t)set.breath + e * 4; set.breath = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if ((e = link_enc_take(ENC_KNOB2)) != 0) { c = (int32_t)set.wobble + e * 4; set.wobble = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.jitter + e * 4; set.jitter = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
-            if (b & (1u << BTN_SEL)) {          /* SELECT pressed: all three off, or back to the defaults */
-                if (set.breath || set.wobble || set.jitter) set.breath = set.wobble = set.jitter = 0;
+            if ((e = link_enc_take(ENC_KNOB4)) != 0) { c = (int32_t)set.gravel + e * 4; set.gravel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
+            if (b & (1u << BTN_SEL)) {          /* SELECT pressed: all four off, or the gentle realism (no gravel) */
+                if (set.breath || set.wobble || set.jitter || set.gravel) set.breath = set.wobble = set.jitter = set.gravel = 0;
                 else { set.breath = 45; set.wobble = 40; set.jitter = 25; }   /* (off is the default: 0.1's voice) */
                 chg = 1;
             }
@@ -528,9 +531,10 @@ static void app_main(void)
             if ((e = link_enc_take(ENC_KNOB3)) != 0) { c = (int32_t)set.lock + e * 4; set.lock = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if ((e = link_enc_take(ENC_KNOB4)) != 0) { c = (int32_t)set.growl + e * 4; set.growl = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             (void)link_enc_take(ENC_SELECT);           /* (SELECT turned: nothing here) */
-            if ((e = link_enc_take(ENC_KNOB1)) != 0) {    /* GRAVEL: shown on the voice line for a moment */
-                c = (int32_t)set.gravel + e * 4; set.gravel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c);
-                gravel_t = fm1_ms; chg = 1;
+            if ((e = link_enc_take(ENC_KNOB1)) != 0) {    /* STYLE (as PRESETS): the next one; its own lock and growl */
+                set.style = (uint8_t)(((int32_t)set.style + (e > 0 ? 1 : TH_NSTYLE - 1)) % TH_NSTYLE);
+                set.lock = TH_STYLE[set.style].lock; set.growl = TH_STYLE[set.style].growl;
+                chg = 1; note_drawn = ~0u;
             }
             if ((e = link_enc_take(ENC_ALGORITHM)) != 0) { c = (int32_t)set.vowel + e * 2; set.vowel = (uint8_t)(c < 0 ? 0 : c > 127 ? 127 : c); chg = 1; }
             if (b & (1u << BTN_SEL)) { set.mode ^= 1u; all_off(); chg = 1; }

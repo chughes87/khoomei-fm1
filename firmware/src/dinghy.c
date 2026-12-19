@@ -7,6 +7,8 @@
  *              OVERTONE mode: the lowest key held is the drone; any key above it plays a harmonic of that drone
  *              (a scale over the drone walks harmonics 4..16: +7 = 6th, +12 = 8th, +14 = 9th, +16 = 10th, +19 = 12th)
  *   SEL        DRONE / OVERTONE mode
+ *   ARP        HOLD: the next note latches as the drone; after it every key plays the harmonic nearest its own pitch
+ *              (change octave freely); ARP again = off, the drone stops
  *   KNOB 1     STYLE: KHOOMEI, SYGYT, KARGYRAA
  *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
  *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
@@ -94,11 +96,28 @@ static const uint32_t INC_C9[12] = {            /* MIDI 120..131 (C9..B9); lower
 static uint32_t last_note = 255, last_harm;
 static uint8_t held[16];                        /* the notes held, in the order they came */
 static uint32_t nheld, ot_mode;                 /* ot_mode: 0 DRONE, 1 OVERTONE */
+static uint32_t hold_on, hold_drone = 255;      /* HOLD (the ARP button): the first note latches as the drone, every note
+                                                 * after it is a harmonic at its own pitch, whatever the octave */
 static uint32_t note_inc(uint32_t note) { return INC_C9[note % 12u] >> (10u - note / 12u); }
 
 static void voice_update(void)                  /* the held notes -> drone, harmonic, gate */
 {
     uint32_t i, drone, mel = 255;
+    if (hold_on && hold_drone < 128u) {         /* HOLD: the latched drone; the newest key the harmonic nearest its pitch */
+        int32_t iv;
+        drone = hold_drone;
+        for (i = nheld; i-- > 0;) if (held[i] != drone) { mel = held[i]; break; }
+        if (mel < 128u) {
+            iv = (int32_t)mel - (int32_t)drone;
+            while (iv < 24) iv += 12;           /* below the 4th harmonic: up by octaves */
+            th.harm = th_harm_for(iv - 24);     /* (+24 = 4 x f0 .. +48 = 16 x f0: the key's own pitch) */
+        } else th.harm = 0u;
+        drone_inc = note_inc(drone);
+        last_harm = th.harm;
+        th.gate = 20000;
+        last_note = drone;
+        return;
+    }
     if (!nheld) { th.gate = 0; th.harm = 0; return; }
     if (!ot_mode) drone = held[nheld - 1u];     /* DRONE: the last one */
     else {                                      /* OVERTONE: the lowest is the drone, the newest above it the melody */
@@ -117,6 +136,7 @@ static void play(uint32_t note, uint32_t vel)
     uint32_t i;
     if (note > 127u || !vel) return;
     for (i = 0; i < nheld; i++) if (held[i] == note) return;
+    if (hold_on && hold_drone > 127u) hold_drone = (uint8_t)note;   /* HOLD: the first note is the drone */
     if (nheld == sizeof held) { for (i = 1; i < nheld; i++) held[i - 1u] = held[i]; nheld--; }
     held[nheld++] = (uint8_t)note;
     voice_update();
@@ -131,11 +151,12 @@ static void stop(uint32_t note)
 static void all_off(void)
 {
     nheld = 0;
+    hold_drone = 255;
     voice_update();
 }
 static int quiet(void)                          /* nothing sounds, not even a release */
 {
-    return !th.gate && !th.amp;
+    return !th.gate && !th.amp && hold_drone > 127u;
 }
 
 #include "kit_link.h"                           /* the FM-1 as the VIBE FM's controller */
@@ -273,7 +294,8 @@ static void draw_voice(void)                    /* the drone and where the whist
         if (last_note >= 12u) *p++ = (char)('0' + last_note / 12u - 1u), *p = 0;
         p = put(p, " DRONE   ");
     }
-    if (nheld && last_harm) { p = put(p, "HARMONIC "); put_u(p, last_harm); }
+    if (hold_on && hold_drone > 127u) { draw_text_box(0, 120, 240, &FONT_S, "HOLD: PLAY A DRONE NOTE", C_ACC, 1); return; }
+    if ((nheld || hold_drone < 128u) && last_harm) { p = put(p, "HARMONIC "); put_u(p, last_harm); }
     else { p = put(p, "WHISTLE "); put_u(p, set.wpos); }
     draw_text_box(0, 120, 240, &FONT_S, s, C_TXT, 1);
 }
@@ -303,7 +325,7 @@ static void draw_status(int32_t oct)
     char s[40], *p = put(s, "OCT");
     *p++ = oct < 0 ? '-' : '+';
     *p++ = (char)('0' + (oct < 0 ? -oct : oct));
-    p = put(p, set.mode ? " OVERTONE L" : " DRONE L");
+    p = put(p, hold_on ? " HOLD L" : set.mode ? " OVERTONE L" : " DRONE L");
     p = put_u(p, set.lock);
     p = put(p, " G"); p = put_u(p, set.growl);
     p = put(p, " V"); put_u(p, set.vowel);
@@ -433,6 +455,9 @@ static void app_main(void)
         if (b & (1u << BTN_PLAY)) clock_toggle();
         if (b & (1u << BTN_GLO)) page = page == 1u ? 0u : 1u;
         if (b & (1u << BTN_FX)) page = page == 2u ? 0u : 2u;
+        if (b & (1u << BTN_ARP)) {              /* HOLD on (waits for a drone) / off (the drone stops) */
+            hold_on ^= 1u; hold_drone = 255; voice_update(); status_drawn = midi_drawn = ~0u;
+        }
         if (b & (1u << BTN_HOME)) page = 0;
         if ((e = link_enc_take(ENC_PRESETS)) != 0) {   /* detents turned since the last call */
             int32_t c = (int32_t)set.ch + e;
@@ -493,6 +518,7 @@ static void app_main(void)
         fm1_led_key(BTN_OCT_UP, oct > 0);
         fm1_led_key(BTN_GLO, page == 1u);
         fm1_led_key(BTN_FX, page == 2u);
+        fm1_led_key(BTN_ARP, hold_on);
         {
             static uint32_t beat_seen, beat_t;   /* PLAY: lit while it runs, out for a moment on each beat */
             if (clk_ui_beat != beat_seen) { beat_seen = clk_ui_beat; beat_t = fm1_ms; }
@@ -520,7 +546,8 @@ static void app_main(void)
                 if ((k2 != lit_drawn && fm1_ms - lad_t >= 40u) || lit_drawn == ~0u) { lit_drawn = k2; lad_t = fm1_ms; draw_ladder(); }
             }
             if (last_note != note_drawn) { note_drawn = last_note; draw_note(); }
-            if ((st = last_note | (nheld ? last_harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24) != midi_drawn) {
+            if ((st = last_note | (nheld ? last_harm : 0u) << 8 | (uint32_t)set.wpos << 16 | (nheld != 0u) << 24 | hold_on << 25 |
+                      (hold_drone < 128u) << 26) != midi_drawn) {
                 midi_drawn = st; draw_voice();
             }
         }

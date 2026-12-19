@@ -2,6 +2,13 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.6 – 2026-12-19 (FM-1_956)
+
+**HOLD on ARP.** Press ARP (it lights): the next note latches as the drone and keeps sounding after you let go. Every
+key after it plays the harmonic nearest its own pitch (two octaves over the drone = the 4th, three = the 8th, up to
+the 16th), so you can move OCT+ / OCT- between the drone and the melody. ARP again: off, the drone stops. The voice is
+unchanged.
+
 ## 0.5 – 2026-12-19 (FM-1_955)
 
 **OVERTONE mode by default.** Hold a low key for the drone and play keys above it for the whistle, from power-on.

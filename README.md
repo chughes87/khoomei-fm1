@@ -22,7 +22,7 @@ overtone series.
 | **KNOB 2** | WHISTLE: where the whistle sits; turn it to play melodies by hand. The mod wheel and CC 74 move it too |
 | **KNOB 3** | LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one (as singers do) |
 | **KNOB 4** | GROWL: kargyraa's sub-octave |
-| **ALGORITHM** | VOWEL: the mouth shape, U .. O .. THROAT (the middle, the style's own sound) .. A .. E .. I, with the five vowels' formants from MonkSynth. The screen names the vowel as you turn |
+| **ALGORITHM** | VOWEL. The middle (64) is THROAT, the style's own sound. Turn either way and the drone becomes MonkSynth's FOF voice (the one MONK-1 sings with: three formants and breath in a grain at every pitch period): down through O to U, up through A and E to I. The whistle, growl and gravel stay on top. The screen names the vowel as you turn |
 | **LFO** | The VIBRATO page: KNOB 1 DEPTH (0 = off, the default; up to +-60 cents), KNOB 2 RATE (1 to 9 Hz). The drone sways and the whistle with it, as a singer's does; turning the depth up blooms in over about a second. SELECT there: off / a gentle vibrato. The LFO light stays on while vibrato is on. LFO again returns |
 | **FX** | The REALISM page: KNOB 1 BREATH (breath noise pulsing with the voice), KNOB 2 WOBBLE (slow drift of the drone's pitch and level), KNOB 3 JITTER (small random pitch movement), KNOB 4 GRAVEL (a rough, rasping drone; the whistle stays clear). All four are off by default (the pure voice); press SELECT there to switch them on at gentle settings / off again. FX again returns |
 | **OCT- OCT+**, **GLO**, **PLAY** | octave, the GLOBAL page (MIDI channel, tempo, sync, VIBE LINK), transport, as in Dinghy |

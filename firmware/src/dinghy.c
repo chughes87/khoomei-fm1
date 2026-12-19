@@ -15,7 +15,8 @@
  *   KNOB 2     WHISTLE: where the whistle formant sits (the melody when you play it by hand); mod wheel, CC 74 too
  *   KNOB 3     LOCK: 0 = the whistle glides freely between harmonics, 127 = it snaps onto the nearest one
  *   KNOB 4     GROWL: the f0/2 subharmonic (kargyraa)
- *   ALGORITHM  VOWEL: the mouth, U .. O .. THROAT (64, the style's own) .. A .. E .. I (MonkSynth's vowels)
+ *   ALGORITHM  VOWEL: 64 = THROAT, the style's own; either side MonkSynth's FOF voice takes over the drone: U .. O .. A
+ *              below, A .. E .. I above
  *   FX         the FX page (realism): KNOB 1 BREATH, KNOB 2 WOBBLE (slow drone drift), KNOB 3 JITTER, KNOB 4 GRAVEL (a rough, rasping
  *              drone; the whistle stays clear); SELECT pressed =
  *              all off / back to the defaults; FX again = back
@@ -321,7 +322,7 @@ static void draw_voice(void)                    /* the drone and where the whist
     if (fm1_ms - vowel_t < 1500u) {
         uint32_t v = set.vowel;
         p = put(s, "VOWEL ");
-        p = put(p, v < 16u ? "U " : v < 48u ? "O " : v < 74u ? "THROAT " : v < 95u ? "A " : v < 117u ? "E " : "I ");
+        p = put(p, v == 64u ? "THROAT " : v < 16u ? "U " : v < 48u ? "O " : v < 80u ? "A " : v < 112u ? "E " : "I ");
         put_u(p, v);
         draw_text_box(0, 120, 240, &FONT_S, s, C_ACC, 1);
         return;
@@ -344,7 +345,6 @@ static void draw_ladder(void)                   /* the overtone ladder: harmonic
         wv = d < 256 ? 256 - d : 0;             /* the whistle's share of this harmonic, /256 */
         d = h * 256 - r1; d = d < 0 ? -d : d;
         fv = d < 384 ? 384 - d : 0;             /* the vowel's, /384 */
-        if (th.a3) { d = h * 256 - th.r_3; d = d < 0 ? -d : d; if (d < 384 && 384 - d > fv) fv = 384 - d; }   /* (VOWEL's F2) */
         bar = 4 + (h <= 2 ? 14 : 0) + fv * 20 / 384 + wv * 48 / 256;
         if (bar > 54) bar = 54;
         if (!on) bar = 3;

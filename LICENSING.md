@@ -22,7 +22,7 @@ complete source under the same licence too.
 | What | Licence | Where |
 | --- | --- | --- |
 | The screen mirror: `firmware/src/screen_mirror/` (`screen_mirror.c`, `.h`), Copyright (c) 2026 Patrick F. Kellogg, for his [FM-1 Mirror](https://github.com/pfkellogg/fm1-mirror) app | MIT | `firmware/src/screen_mirror/LICENSE` |
-| The five vowels' formant frequencies used by VOWEL (in `throat.h`), from [MonkSynth](https://github.com/JonET/monksynth) by Jonathan Taylor (via [MONK-1](https://github.com/charlesvestal/fm1-monk)) | MIT | <https://github.com/JonET/monksynth> |
+| VOWEL's FOF voice (`throat.h`'s `th_fof`, and the tables in `throat_fof.h`: the grain's decays, window and breath, the five vowels' formants on Catmull-Rom splines), after [MonkSynth](https://github.com/JonET/monksynth) by Jonathan Taylor (via [MONK-1](https://github.com/charlesvestal/fm1-monk)) | MIT | <https://github.com/JonET/monksynth> |
 | Terminus font 8x16 (ter-u16n), rendered into `firmware/gen/felucca_font.h` | SIL OFL 1.1 | `assets/fonts/Terminus-LICENSE.txt` |
 | JieLi AC79 SDK: `uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin` are read from your SDK checkout at build time and placed in the package; no SDK files are in this tree | Apache-2.0 | <https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK> |
 

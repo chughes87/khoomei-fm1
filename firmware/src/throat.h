@@ -20,6 +20,10 @@
 #ifndef THROAT_H
 #define THROAT_H
 #include <stdint.h>
+#include "throat_fof.h"
+#ifndef TH_FOF_GAIN
+#define TH_FOF_GAIN 76                          /* the FOF voice's level, /256 */
+#endif
 
 enum { TH_KHOOMEI = 0, TH_SYGYT = 1, TH_KARGYRAA = 2, TH_NSTYLE = 3 };
 
@@ -67,7 +71,10 @@ typedef struct {
     int32_t jt, jt1, jt2, lp1, lp2, amod;
     uint32_t gph, grnd, gcyc, gburst;           /* GRAVEL: the last phase, its random numbers, odd/even cycle, crackle left */
     int32_t ga, gt;                             /* GRAVEL: this cycle's level (smoothed) and its target */
-    uint32_t n3; int32_t r_3, w3, w3_now, dw3, a3, a3_now;   /* VOWEL's second formant (0 at the centre: as before) */
+    int32_t fmix, fmix_now;                     /* VOWEL: the FOF voice's share (0 at the middle: the voice as before) */
+    uint32_t fof_live, g_vowel, frp;            /* FOF: running, the vowel its grain was made for, the read position */
+    int32_t grain[TH_GRAIN];                    /* FOF: one pitch period's grain, three formants and breath */
+    int32_t obuf[2048];                         /* FOF: the grains overlapped, read one sample a frame */
     uint32_t vph; int32_t vd;                   /* VIBRATO: its phase, its depth now (eases in and out, no jump) */
     uint32_t left;                              /* frames to the next control step */
     /* control values for the current sub block */
@@ -159,31 +166,13 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
         if (!t->vdepth && t->vd == 0) t->vph = 0;
     }
 
-    /* F1 and F2: VOWEL walks the mouth U .. O .. (the style's own, 64) .. A .. E .. I, the five vowels and formants of
-     * MonkSynth (JonET, MIT). At 64 the voice is exactly as before: the style's F1 and no second formant. */
-    {
-        static const int16_t VP[6] = {0, 32, 64, 84, 106, 127}, F1[6] = {280, 450, 0, 800, 350, 270},
-                             F2[6] = {600, 800, 0, 1150, 2000, 2140};
-        int32_t v = (int32_t)(t->vowel > 127u ? 127u : t->vowel), k = 0, a, b, f2a, f2b, d;
-        while (k < 4 && v > VP[k + 1]) k++;
-        a = k == 2 ? (int32_t)st->f1_hz : F1[k];
-        b = k + 1 == 2 ? (int32_t)st->f1_hz : F1[k + 1];
-        f1 = TH_HZ(a + (b - a) * (v - VP[k]) / (VP[k + 1] - VP[k]));
-        f2a = k == 2 ? 800 : F2[k];             /* (through the centre: O's F2 to A's, silent at 64) */
-        f2b = k + 1 == 2 ? 1150 : F2[k + 1];
-        if (k == 1) f2b = 800 + (1150 - 800) * 32 / 52;
-        if (k == 2) f2a = 800 + (1150 - 800) * 32 / 52;
-        d = v - 64; d = d < 0 ? -d : d;
-        t->a3 = d >= 16 ? 5500 : d * 5500 / 16;
-        if (t->a3) {
-            int32_t r3 = th_ratio(TH_HZ(f2a + (f2b - f2a) * (v - VP[k]) / (VP[k + 1] - VP[k])), t->inc);
-            uint32_t n0 = t->n3;
-            if (r3 < (2 << 8)) r3 = 2 << 8;
-            t->r_3 = t->r_3 ? t->r_3 + ((r3 - t->r_3) >> 4) : r3;
-            th_split(t->r_3, 0, &t->n3, &t->w3);
-            t->dw3 = t->n3 == n0 ? (t->w3 - t->w3_now) / (int32_t)TH_SUB : 0;
-            if (t->n3 != n0) t->w3_now = t->w3;
-        } else t->dw3 = 0;
+    /* F1: the style's vowel, moved +-40 % by VOWEL (away from the middle the FOF vowels below take over) */
+    f1 = TH_HZ(st->f1_hz);
+    f1 = (uint32_t)((int32_t)f1 + (int32_t)(f1 >> 8) * ((int32_t)t->vowel - 64) * 8 / 5);   /* f1 (1 + 0.4 (v-64)/64) */
+    {                                           /* VOWEL away from 64: how much of the FOF voice (full 16 steps out) */
+        int32_t d = (int32_t)(t->vowel > 127u ? 127u : t->vowel) - 64;
+        d = d < 0 ? -d : d;
+        t->fmix = d >= 16 ? 32767 : d * 2048;
     }
     r1_t = th_ratio(f1, t->inc);
     if (r1_t < (2 << 8)) r1_t = 2 << 8;
@@ -218,6 +207,39 @@ static void th_control(th_t *t)                 /* every TH_SUB frames */
     }
 }
 
+/* VOWEL's FOF voice, as MonkSynth (and MONK-1) sing: at every pitch period a grain of three decaying formant sines
+ * and a breath is added in, the grains overlapping. Crossfaded with the FM body and F1 (s) by fmix: the whistle,
+ * growl and gravel stay as they are. */
+static void th_fof_grain(th_t *t)
+{
+    uint32_t i, v = t->vowel > 127u ? 127u : t->vowel;
+    uint32_t k0 = TH_HZ(TH_FOF_HZ[v][0]), k1 = TH_HZ(TH_FOF_HZ[v][1]), k2 = TH_HZ(TH_FOF_HZ[v][2]);
+    for (i = 0; i < TH_GRAIN; i++)
+        t->grain[i] = ((th_sine(i * k0) * TH_FOF_ENV[0][i]) >> 15) + ((th_sine(i * k1) * TH_FOF_ENV[1][i]) >> 15) +
+                      ((th_sine(i * k2) * TH_FOF_ENV[2][i]) >> 15) + TH_FOF_ASP[i];
+    t->g_vowel = v;
+}
+static int32_t th_fof(th_t *t, int32_t s, uint32_t ph)
+{
+    int32_t d = t->fmix - t->fmix_now, y;
+    uint32_t i, rp = t->frp;
+    t->fmix_now += d > 16 ? 16 : d < -16 ? -16 : d;   /* (~90 ms across: no zipper on the knob's steps) */
+    if (!t->fof_live) {                         /* starting: an empty overlap, a fresh grain */
+        for (i = 0; i < 2048u; i++) t->obuf[i] = 0;
+        th_fof_grain(t);
+        t->fof_live = 1;
+    }
+    if (ph < t->gph) {                          /* a new pitch period: the next grain */
+        if (t->g_vowel != (t->vowel > 127u ? 127u : t->vowel)) th_fof_grain(t);
+        for (i = 0; i < TH_GRAIN; i++) t->obuf[(rp + i) & 2047u] += t->grain[i];
+    }
+    y = t->obuf[rp]; t->obuf[rp] = 0; t->frp = (rp + 1u) & 2047u;
+    y = (y * TH_FOF_GAIN) >> 8;
+    y = y > 32000 ? 32000 : y < -32000 ? -32000 : y;
+    if (!t->fmix_now && !t->fmix) t->fof_live = 0;
+    return s + (((y - s) * t->fmix_now) >> 15);
+}
+
 /* adds the voice to out (stereo, interleaved), n frames; vol Q15 */
 static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
 {
@@ -245,6 +267,7 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
         c1 = th_sine(ph * t->n1 + pm * i1);     /* F1: harmonic n1 .. n1+1 */
         c2 = th_sine(ph * (t->n1 + 1u) + pm * i1);
         s += ((c1 + (((c2 - c1) * t->w1_now) >> 15)) * a1) >> 15;
+        if (t->fmix || t->fmix_now) s = th_fof(t, s, ph);   /* VOWEL away from the middle: MonkSynth's FOF voice */
         if (gv) {                               /* GRAVEL, on the drone only (body + vowel; the whistle stays clear): each
                                                  * glottal cycle its own random level, every other one weaker (period
                                                  * doubling: the rough f0/2 of a rasping voice), a crackle at each closure */
@@ -268,15 +291,6 @@ static void th_render(th_t *t, int32_t *out, uint32_t n, int32_t vol)
             }
         }
         t->gph = ph;
-        if (t->a3 || t->a3_now) {               /* VOWEL's second formant, away from the centre */
-            int32_t d3 = t->a3 - t->a3_now;
-            t->a3_now += d3 >> 6;
-            if (d3 > -64 && d3 < 64) t->a3_now = t->a3;
-            t->w3_now += t->dw3;
-            c1 = th_sine(ph * t->n3 + pm * i1);
-            c2 = th_sine(ph * (t->n3 + 1u) + pm * i1);
-            s += ((c1 + (((c2 - c1) * t->w3_now) >> 15)) * t->a3_now) >> 15;
-        }
         c1 = th_sine(ph * t->n2 + pm * i2);     /* the whistle: n2 .. n2+1 */
         c2 = th_sine(ph * (t->n2 + 1u) + pm * i2);
         s += ((c1 + (((c2 - c1) * t->w2_now) >> 15)) * a2) >> 15;

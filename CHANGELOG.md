@@ -2,6 +2,14 @@
 
 Khoomei releases. Identity: FM-1_95Y (SMK-37 Pro_95Y) for release 0.Y.
 
+## 0.9.6 – 2026-12-19 (FM-1_959)
+
+**A new VOWEL voice (ALGORITHM), after MONK-1.** Away from the middle the drone crossfades into MonkSynth's FOF voice,
+built as MONK-1 builds it: at every pitch period a 20 ms grain of three decaying formant sines (F1, F2 and F3, with
+MonkSynth's bandwidths and window) and its breath, the grains overlapping, the five vowels on Catmull-Rom splines.
+Below the middle U .. O .. A, above A .. E .. I; fully over 16 steps out. The whistle, growl and gravel stay on top.
+At 64 (THROAT) the voice is exactly as before. 0.9.3's second FM formant is gone.
+
 ## 0.9.5 – 2026-12-19 (FM-1_959)
 
 **VIBRATO on the LFO page.** LFO opens it: KNOB 1 DEPTH (0 = off, the default, up to +-60 cents), KNOB 2 RATE (1 to 9

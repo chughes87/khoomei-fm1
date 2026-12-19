@@ -7,7 +7,13 @@ name: release
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]   # (a release made on github.com: its tag may not push a workflow run of its own)
   workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}   # (a tag push and its release's "published" for the same tag: one run)
+  cancel-in-progress: false
 
 jobs:
   firmware:

@@ -8,5 +8,6 @@
   "image": "docs/screen.png",
   "color": "#E8B030",
   "sounds": "none",
-  "verify": "hub-14e268c6"
+  "verify": "hub-14e268c6",
+  "play": "https://joakimeriksson.github.io/fm1-emu/?package=https://chughes87.github.io/khoomei-fm1/install/khoomei.fwsc&name=Khoomei"
 }

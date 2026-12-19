@@ -9,6 +9,8 @@ overtone series.
 > **Status: 1.2.** Played on a real FM-1 throughout its development. Installing firmware is at your own risk; hold
 > **OCT-** while switching on for the USB rescue. Package identity `FM-1_946640` (every release from 1.2).
 
+**Try it in your browser**, no FM-1 needed, in Joakim Eriksson's [FM-1 emulator](https://joakimeriksson.github.io/fm1-emu/?package=https://chughes87.github.io/khoomei-fm1/install/khoomei.fwsc&name=Khoomei).
+
 **Install it** from Chrome or Edge, phone or computer, with the FM-1 plugged in by USB:
 <https://chughes87.github.io/khoomei-fm1/install/>, or from the releases page with any FM-1 installer.
 
